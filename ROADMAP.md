@@ -1,0 +1,54 @@
+# Roadmap
+
+The theory lives in the [README](README.md); this file records what was done, step by step, and what each step taught.
+
+## Step 0 — Literature review and novelty
+
+- [ ] Operational short-arc practice: JPL Scout, systematic ranging, admissible regions
+- [ ] Simulation-based inference applied to orbit determination
+- [ ] Rapid-response and interceptor missions (Comet Interceptor, sail and L2 concepts)
+- [ ] Interstellar-object population models and Rubin detection rates
+- [ ] Novelty table: who did what, and the claim this project can defend
+
+## Step 1 — Simulator
+
+- [ ] Hyperbolic two-body propagation with universal variables
+- [ ] Interstellar-object prior population
+- [ ] Ground observer (Rubin) with light-time correction, cadence and astrometric noise
+- [ ] Known-answer tests: noiseless observations recover the orbit; energy is conserved
+
+## Step 2 — Orbit inference: classical against neural
+
+- [ ] C1: Gauss initial orbit + differential correction (linearized covariance)
+- [ ] C2: systematic ranging on the $`(\rho, \dot\rho)`$ plane (operational baseline)
+- [ ] C3: MCMC (NUTS), the reference posterior
+- [ ] N1: neural posterior estimation with a normalizing flow
+- [ ] N2: flow-matching posterior estimation
+- [ ] N3: NPE + importance sampling with the exact likelihood
+- [ ] Set encoders for a variable number of observations: DeepSets and a small transformer
+- [ ] Calibration (SBC, TARP), distance to the MCMC posterior (C2ST), runtime, all against arc length
+
+## Step 3 — Reachability
+
+- [ ] Scenario A: launch from Earth, constraint on $`C_3`$
+- [ ] Scenario B: spacecraft waiting at Sun–Earth L2, constraint on on-board $`\Delta v`$
+- [ ] Lambert solver and porkchop grid (exact reference)
+- [ ] Learned surrogate for the minimum cost
+
+## Step 4 — Launch-or-wait decision
+
+- [ ] Probability of a feasible intercept under the posterior
+- [ ] Policies compared: point estimate, probability threshold, value of information
+
+## Step 5 — Replay of the real discoveries
+
+- [ ] 1I/'Oumuamua, 2I/Borisov, 3I/ATLAS with their real astrometry, day by day after discovery
+
+## Step 6 — Extension to debris (optional)
+
+- [ ] Same pipeline with an observer in low Earth orbit and geocentric dynamics
+
+## Possible extensions
+
+- [ ] **SNPE (sequential NPE)** — refines the posterior on a single object, giving up amortization; add it if N1–N3 are not accurate enough on the shortest arcs.
+- [ ] **NRE (neural ratio estimation)** — learns the likelihood ratio instead of the posterior; add it if the posterior is too complex for a flow.

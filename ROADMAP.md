@@ -17,7 +17,10 @@ The theory lives in the [README](README.md); this file records what was done, st
 - [x] Hyperbolic two-body propagation with universal variables
 - [x] Interstellar-object prior population
 - [x] Ground observer (Rubin) with light-time correction, cadence and astrometric noise
-- [ ] Known-answer tests: noiseless observations recover the orbit; energy is conserved
+- [x] Known-answer tests: noiseless observations recover the orbit; energy is conserved
+- [x] Validation against JPL Horizons: Rubin's position to 39 m, 1I/'Oumuamua astrometry to 0.03 arcsec, magnitude to 0.001 mag
+
+*Lesson: the bugs that mattered were silent. Newton's method failed on one orbit in 20 000, and only a test on 40 000 random orbits found it (fixed with the Laguerre–Conway step). The observer was first placed at the solar-system barycentre instead of the Sun, an error of up to a degree that no unit test of the code alone would catch; comparing with Horizons did. A batch solver stopped converging because round-off kept one far hyperbola just above tolerance, so converged objects are now frozen. And NumPy's `@` raises false warnings on Apple processors, so rotations use `einsum` to keep warnings fatal in the tests.*
 
 ## Step 2 — Orbit inference: classical against neural
 

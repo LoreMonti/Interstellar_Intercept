@@ -4,11 +4,13 @@ The theory lives in the [README](README.md); this file records what was done, st
 
 ## Step 0 — Literature review and novelty
 
-- [ ] Operational short-arc practice: JPL Scout, systematic ranging, admissible regions
-- [ ] Simulation-based inference applied to orbit determination
-- [ ] Rapid-response and interceptor missions (Comet Interceptor, sail and L2 concepts)
-- [ ] Interstellar-object population models and Rubin detection rates
-- [ ] Novelty table: who did what, and the claim this project can defend
+- [x] Operational short-arc practice: JPL Scout, systematic ranging, admissible regions
+- [x] Simulation-based inference applied to orbit determination
+- [x] Rapid-response and interceptor missions (Comet Interceptor, sail and L2 concepts)
+- [x] Interstellar-object population models and Rubin detection rates
+- [x] Novelty table: who did what, and the claim this project can defend ([studies/0_literature](studies/0_literature/README.md))
+
+*Lesson: the abstracts hid the two facts that matter most. Scout sets the prior to zero for hyperbolic orbits, so the operational baseline cannot see an interstellar object as it stands; and the closest neural work samples around training examples, so it gives warm starts, not a posterior. Only the full texts showed either.*
 
 ## Step 1 — Simulator
 

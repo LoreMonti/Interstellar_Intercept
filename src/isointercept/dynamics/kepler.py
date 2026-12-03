@@ -112,7 +112,8 @@ def solve_universal_kepler(r0, vr0, alpha, dt, mu):
     alpha = np.asarray(alpha, dtype=np.float64)
     dt    = np.asarray(dt,    dtype=np.float64)
 
-    chi = initial_guess(r0, vr0, alpha, dt, mu)
+    chi  = initial_guess(r0, vr0, alpha, dt, mu)
+    done = np.zeros(chi.shape, dtype=bool)
 
     for _ in range(MAX_ITER):
         z = alpha * chi**2
@@ -137,9 +138,59 @@ def solve_universal_kepler(r0, vr0, alpha, dt, mu):
         # overshooting on very eccentric orbits
         root = np.sqrt(np.abs(16 * F_prime**2 - 20 * F * F_second))
         step = 5 * F / (F_prime + np.sign(F_prime) * root)
-        chi  = chi - step
 
-        if np.all(np.abs(step) < TOL * (1 + np.abs(chi))):
+        # objects already converged keep their chi: on far
+        # hyperbolas round-off makes the step jitter just
+        # above TOL, and one of them would block the batch
+        chi[~done] = chi[~done] - step[~done]
+        done       = done | (np.abs(step) < TOL * (1 + np.abs(chi)))
+
+        if np.all(done):
             return chi
 
     raise RuntimeError(f"no convergence in {MAX_ITER} iterations")
+
+
+# --- Propagation ---
+
+
+def propagate(r0, v0, dt, mu):
+    """
+    Propagate a two-body orbit with universal variables.
+
+    r0 : array (N, 3), initial positions (km)
+    v0 : array (N, 3), initial velocities (km/s)
+    dt : array (N,), times of flight (s), may be negative
+    mu : float, gravitational parameter (km^3/s^2)
+
+    Returns r, v: arrays (N, 3), final positions (km) and
+    velocities (km/s).
+    """
+    r0 = np.asarray(r0, dtype=np.float64)
+    v0 = np.asarray(v0, dtype=np.float64)
+    dt = np.asarray(dt, dtype=np.float64)
+
+    r0_norm = np.linalg.norm(r0, axis=1)
+    v0_norm = np.linalg.norm(v0, axis=1)
+    vr0     = np.sum(r0 * v0, axis=1) / r0_norm
+    alpha   = 2 / r0_norm - v0_norm**2 / mu
+
+    # one chi per object
+    chi = solve_universal_kepler(r0_norm, vr0, alpha, dt, mu)
+
+    z = alpha * chi**2
+    C = stumpff_c(z)
+    S = stumpff_s(z)
+
+    f = 1 - chi**2 / r0_norm * C
+    g = dt - chi**3 / np.sqrt(mu) * S
+
+    r = f[:, None] * r0 + g[:, None] * v0
+    r_norm = np.linalg.norm(r, axis=1)
+
+    f_dot = np.sqrt(mu) / (r_norm * r0_norm) * chi * (z * S - 1)
+    g_dot = 1 - chi**2 / r_norm * C
+
+    v = f_dot[:, None] * r0 + g_dot[:, None] * v0
+
+    return r, v

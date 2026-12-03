@@ -8,6 +8,7 @@ a hand calculation, a limit, or a continuity requirement.
 import numpy as np
 
 from isointercept.dynamics.kepler import (
+    propagate,
     solve_universal_kepler,
     stumpff_c,
     stumpff_s,
@@ -150,3 +151,79 @@ def test_many_revolutions_ellipse_converges():
     chi = solve_universal_kepler(r0, vr0, alpha, dt, MU_SUN)
 
     assert np.max(np.abs(residual(r0, vr0, alpha, dt, chi))) < 1e-10
+
+
+# --- Propagation ---
+
+
+def random_states(rng, n):
+    """
+    Random states from 0.1 to 30 au with speeds up to 90 km/s:
+    ellipses and hyperbolas mixed.
+    """
+    r0 = rng.normal(size=(n, 3))
+    v0 = rng.normal(size=(n, 3))
+    r0 = r0 / np.linalg.norm(r0, axis=1)[:, None]
+    v0 = v0 / np.linalg.norm(v0, axis=1)[:, None]
+    r0 = r0 * rng.uniform(0.1, 30, n)[:, None] * AU
+    v0 = v0 * rng.uniform(1, 90, n)[:, None]
+    return r0, v0
+
+
+def test_propagate_circle_quarter_period():
+    """
+    A quarter turn on a circle moves (a, 0, 0) to (0, a, 0)
+    and turns the velocity from +y to -x.
+    """
+    a  = AU
+    vc = np.sqrt(MU_SUN / a)
+    T  = 2 * np.pi * np.sqrt(a**3 / MU_SUN)
+
+    r, v = propagate([[a, 0, 0]], [[0, vc, 0]], [T / 4], MU_SUN)
+
+    assert np.allclose(r / a, [[0, 1, 0]], atol=1e-12)
+    assert np.allclose(v / vc, [[-1, 0, 0]], atol=1e-12)
+
+
+def test_propagate_conserves_energy_and_momentum():
+    """
+    Two-body motion conserves the energy v^2/2 - mu/r and the
+    angular momentum r x v: a wrong sign or factor in f, g,
+    fdot or gdot breaks one of them.
+    """
+    rng    = np.random.default_rng(3)
+    r0, v0 = random_states(rng, 5000)
+    dt     = rng.uniform(-3.2e8, 3.2e8, 5000)
+
+    r, v = propagate(r0, v0, dt, MU_SUN)
+
+    def energy(r, v):
+        return (np.sum(v**2, axis=1) / 2
+                - MU_SUN / np.linalg.norm(r, axis=1))
+
+    e0 = energy(r0, v0)
+    h0 = np.cross(r0, v0)
+
+    assert np.allclose(energy(r, v), e0, rtol=1e-9)
+    assert np.allclose(np.cross(r, v), h0,
+                       rtol=1e-9, atol=1e-9 * np.max(np.abs(h0)))
+
+
+def test_propagate_forward_then_back():
+    """
+    Propagating by +dt and then by -dt must return the
+    starting state. The bound is 1e-8, not 1e-12: orbits that
+    graze the Sun (0.04 au at 84 km/s) amplify the round-off
+    of chi, and the worst case loses about 3e-9 (60 m).
+    """
+    rng    = np.random.default_rng(4)
+    r0, v0 = random_states(rng, 5000)
+    dt     = rng.uniform(-3.2e8, 3.2e8, 5000)
+
+    r, v   = propagate(r0, v0, dt, MU_SUN)
+    r1, v1 = propagate(r, v, -dt, MU_SUN)
+
+    scale_r = np.linalg.norm(r0, axis=1)[:, None]
+    scale_v = np.linalg.norm(v0, axis=1)[:, None]
+    assert np.max(np.abs(r1 - r0) / scale_r) < 1e-8
+    assert np.max(np.abs(v1 - v0) / scale_v) < 1e-7

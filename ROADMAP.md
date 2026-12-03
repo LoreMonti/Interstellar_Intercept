@@ -29,6 +29,7 @@ The theory lives in the [README](README.md); this file records what was done, st
 - [ ] N3: NPE + importance sampling with the exact likelihood
 - [ ] Set encoders for a variable number of observations: DeepSets and a small transformer
 - [ ] Calibration (SBC, TARP), distance to the MCMC posterior (C2ST), runtime, all against arc length
+- [ ] Live training window: 4–6 fixed validation objects in the $`(\rho, \dot\rho)`$ plane, true value as a cross and the network's current samples as a cloud, next to the loss curve and a periodic SBC plot; frames saved to disk for a README GIF
 
 ## Step 3 — Reachability
 

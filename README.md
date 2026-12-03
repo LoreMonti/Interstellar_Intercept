@@ -59,7 +59,7 @@ all digits to cancellation.
 The equation is solved for $`\chi`$ with the Laguerre–Conway step [3]
 
 ```math
-\Delta\chi = \frac{5F}{F' + \operatorname{sign}(F')\sqrt{\left|16F'^2 - 20FF''\right|}} ,
+\Delta\chi = \frac{5F}{F' + \mathrm{sign}(F')\sqrt{\left|16F'^2 - 20FF''\right|}} ,
 ```
 
 which reduces to Newton's step $`F/F'`$ where the curvature $`F''`$ is small.
@@ -71,11 +71,11 @@ $`\ln\Delta t`$ there and a linear guess overflows $`\cosh`$. The state then
 follows from the Lagrange coefficients
 
 ```math
-\mathbf r = f\,\mathbf r_0 + g\,\mathbf v_0, \qquad \mathbf v = \dot f\,\mathbf r_0 + \dot g\,\mathbf v_0 ,
+\mathbf r = f\,\mathbf r_0 + g\,\mathbf v_0, \qquad \mathbf v = \dot{f}\,\mathbf r_0 + \dot{g}\,\mathbf v_0 ,
 ```
 
 ```math
-f = 1 - \frac{\chi^2}{r_0} C, \quad g = \Delta t - \frac{\chi^3}{\sqrt{\mu}} S, \quad \dot f = \frac{\sqrt{\mu}}{r\,r_0}\,(zS - 1)\,\chi, \quad \dot g = 1 - \frac{\chi^2}{r} C .
+f = 1 - \frac{\chi^2}{r_0} C, \quad g = \Delta t - \frac{\chi^3}{\sqrt{\mu}} S, \quad \dot{f} = \frac{\sqrt{\mu}}{r\,r_0}\,(zS - 1)\,\chi, \quad \dot{g} = 1 - \frac{\chi^2}{r} C .
 ```
 
 ### The prior population
@@ -87,7 +87,7 @@ turned by a vertex deviation of 12°. Seen from the Sun, the Sun's own motion
 relative to the LSR, $`(11.1, 12.24, 7.25)`$ km/s [5], is subtracted:
 
 ```math
-\mathbf v_\infty = R(v_d)\,\mathbf w - \mathbf v_\odot, \qquad \mathbf w \sim \mathcal N\big(0, \operatorname{diag}(\sigma_R^2, \sigma_\phi^2, \sigma_z^2)\big) .
+\mathbf v_\infty = R(v_d)\,\mathbf w - \mathbf v_\odot, \qquad \mathbf w \sim \mathcal N\big(0, \mathrm{diag}(\sigma_R^2, \sigma_\phi^2, \sigma_z^2)\big) .
 ```
 
 The median $`v_\infty`$ is 34 km/s (90 % between 13 and 65 km/s; 'Oumuamua had
@@ -137,7 +137,7 @@ Light reaching the telescope at $`t`$ left the object at $`t - \tau`$:
 
 At 1 au this shifts the object by about 20 arcsec. $`\tau`$ is found by
 iteration; each pass shrinks its error by $`v/c \sim 10^{-4}`$, so three passes
-suffice. The angles are $`\alpha = \operatorname{atan2}(\rho_y, \rho_x)`$,
+suffice. The angles are $`\alpha = \mathrm{atan2}(\rho_y, \rho_x)`$,
 $`\delta = \arcsin(\rho_z/\rho)`$. They are astrometric positions, as the
 Minor Planet Center publishes: measured against nearby stars that share the
 annual aberration, so no aberration is applied.
@@ -238,8 +238,8 @@ compares with a value known independently of the code.
   their limits and continuity at the small-$`z`$ threshold; a quarter turn on a
   circle; 40 000 random hyperbolas and ellipses solved to a residual below
   $`10^{-10}`$, including the nearly parabolic cases where Newton failed;
-  conservation of energy and angular momentum (a wrong sign in $`f, g, \dot f,
-  \dot g`$ breaks one of them); forward-then-back round trips.
+  conservation of energy and angular momentum (a wrong sign in $`f, g, \dot{f},
+  \dot{g}`$ breaks one of them); forward-then-back round trips.
 - **Observer** (`test_ground.py`): Rubin's heliocentric state against JPL
   Horizons to 1 km (a missing Sun term would be off by $`10^6`$ km, a missing
   site by 6400 km); the site distance from Earth's centre.

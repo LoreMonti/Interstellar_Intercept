@@ -9,6 +9,7 @@ and then read from its cache.
 """
 
 import astropy.units as u
+import numpy as np
 from astropy.coordinates import (
     EarthLocation,
     get_body_barycentric_posvel,
@@ -55,3 +56,25 @@ def observer_state(mjd_tdb):
     v = (earth_v - sun_v + site_v).xyz.to(u.km / u.s).value.T
 
     return r, v
+
+
+def zenith(mjd_tdb):
+    """
+    Unit vector pointing to the zenith of the Rubin site.
+
+    Taken as the direction of the site seen from Earth's
+    centre: it differs from the true (geodetic) vertical by
+    at most 0.2 deg, harmless for a 30 deg altitude cut.
+
+    mjd_tdb : array (N,), times as MJD in the TDB scale
+
+    Returns up: array (N, 3), unit vectors, ICRS axes.
+    """
+    t    = Time(mjd_tdb, format="mjd", scale="tdb")
+    site = EarthLocation.from_geodetic(
+        RUBIN_LON, RUBIN_LAT, RUBIN_HEIGHT)
+
+    site_r, _ = site.get_gcrs_posvel(t)
+    up        = site_r.xyz.to(u.km).value.T
+
+    return up / np.linalg.norm(up, axis=1)[:, None]

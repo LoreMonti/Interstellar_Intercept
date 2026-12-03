@@ -15,8 +15,8 @@ The theory lives in the [README](README.md); this file records what was done, st
 ## Step 1 — Simulator
 
 - [x] Hyperbolic two-body propagation with universal variables
-- [ ] Interstellar-object prior population
-- [ ] Ground observer (Rubin) with light-time correction, cadence and astrometric noise
+- [x] Interstellar-object prior population
+- [x] Ground observer (Rubin) with light-time correction, cadence and astrometric noise
 - [ ] Known-answer tests: noiseless observations recover the orbit; energy is conserved
 
 ## Step 2 — Orbit inference: classical against neural

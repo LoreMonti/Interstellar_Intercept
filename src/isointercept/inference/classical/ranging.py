@@ -20,8 +20,9 @@ one used for asteroids, Scout's, does not admit them). Where
 the posterior is narrower than a grid cell, the grid is
 refined around the nodes that carry the weight.
 
-Reference: Farnocchia, Chesley, Chamberlin, Tholen, Icarus 245,
-94 (2015), systematic ranging.
+Reference: Farnocchia, Chesley, Micheli, Systematic ranging and
+late warning asteroid impacts, Icarus (2015),
+doi:10.1016/j.icarus.2015.05.032.
 """
 
 import numpy as np
@@ -138,6 +139,36 @@ def states(A, rho, rho_dot, R, R_dot):
                            + dec_dot[:, None] * u_dec))
 
     return np.concatenate([r, v], axis=1)
+
+
+def attributable(X, R, R_dot):
+    """
+    Exact inverse of states, for one state: the attributable,
+    rho and rho_dot of X seen from (R, R_dot). Used to place a
+    known orbit (the truth, in tests and studies) on the
+    ranging plane.
+
+    X        : array (6,), heliocentric state (km, km/s)
+    R, R_dot : arrays (3,), observer's position and velocity
+
+    Returns A, rho, rho_dot: array (4,) (rad, rad/s), and two
+    floats (km, km/s).
+    """
+    rho_vec = X[:3] - R
+    rho     = np.linalg.norm(rho_vec)
+    u       = rho_vec / rho
+    ra      = np.arctan2(u[1], u[0])
+    dec     = np.arcsin(u[2])
+    rho_dot = u @ (X[3:] - R_dot)
+
+    # angular part of the relative velocity, divided by rho;
+    # u_ra has length cos dec, hence the cos^2
+    w = (X[3:] - R_dot - rho_dot * u) / rho
+    _, u_ra, u_dec = unit_vectors(np.array([ra]), np.array([dec]))
+    ra_dot  = w @ u_ra[0] / np.cos(dec)**2
+    dec_dot = w @ u_dec[0]
+
+    return np.array([ra, dec, ra_dot, dec_dot]), rho, rho_dot
 
 
 # --- Fit of the attributables ---

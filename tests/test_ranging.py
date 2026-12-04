@@ -6,12 +6,12 @@ import numpy as np
 
 from isointercept.dynamics.kepler import propagate
 from isointercept.inference.classical.ranging import (
+    attributable,
     fit_attributables,
     predict,
     ranging,
     residuals,
     states,
-    unit_vectors,
     weights,
 )
 from isointercept.observers.ground import observer_state
@@ -44,26 +44,6 @@ def truth_at(t):
     return np.concatenate([r[0], v[0]])
 
 
-def attributable_of(X, R, R_dot):
-    """
-    Exact inverse of states: attributable, rho and rho_dot of a
-    state X seen from (R, R_dot).
-    """
-    rho_vec = X[:3] - R
-    rho     = np.linalg.norm(rho_vec)
-    u       = rho_vec / rho
-    ra, dec = np.arctan2(u[1], u[0]), np.arcsin(u[2])
-    rho_dot = u @ (X[3:] - R_dot)
-
-    # angular part of the relative velocity, divided by rho
-    w = (X[3:] - R_dot - rho_dot * u) / rho
-    _, u_ra, u_dec = unit_vectors(np.array([ra]), np.array([dec]))
-    ra_dot  = w @ u_ra[0] / np.cos(dec)**2
-    dec_dot = w @ u_dec[0]
-
-    return np.array([ra, dec, ra_dot, dec_dot]), rho, rho_dot
-
-
 def test_predict_matches_observe():
     """
     The batched prediction must agree with simulate.astrometry
@@ -87,7 +67,7 @@ def test_states_rebuilds_the_true_state():
     """
     R, R_dot = (s[0] for s in observer_state(np.array([T_REF])))
     X_true   = truth_at(T_REF)
-    A, rho, rho_dot = attributable_of(X_true, R, R_dot)
+    A, rho, rho_dot = attributable(X_true, R, R_dot)
 
     X = states(A[None], np.array([rho]), np.array([rho_dot]), R, R_dot)
 
@@ -103,7 +83,7 @@ def test_residuals_are_sky_angles_in_sigma():
     1 / cos dec.
     """
     R, R_dot = (s[0] for s in observer_state(np.array([T_REF])))
-    A, rho, rho_dot = attributable_of(truth_at(T_REF), R, R_dot)
+    A, rho, rho_dot = attributable(truth_at(T_REF), R, R_dot)
 
     res = residuals(A[None], np.array([rho]), np.array([rho_dot]),
                     R, R_dot, T_REF, MJD,
@@ -122,7 +102,7 @@ def test_fit_at_the_true_range_finds_the_truth():
     reach Q ~ 0 and the true attributable.
     """
     R, R_dot = (s[0] for s in observer_state(np.array([T_REF])))
-    A_true, rho, rho_dot = attributable_of(truth_at(T_REF), R, R_dot)
+    A_true, rho, rho_dot = attributable(truth_at(T_REF), R, R_dot)
 
     A_start = A_true * np.array([1, 1, 1.1, 0.9]) + [1e-5, -1e-5, 0, 0]
     A, Q = fit_attributables(A_start[None], np.array([rho]),
@@ -157,7 +137,7 @@ def test_two_night_posterior_covers_the_truth():
     t0, rho, _, w, _, Q = ranging(MJD, RA_TRUE, DEC_TRUE, MU_SUN)
 
     R, R_dot = (s[0] for s in observer_state(np.array([t0])))
-    A_true, t_rho, t_rho_dot = attributable_of(truth_at(t0), R, R_dot)
+    A_true, t_rho, t_rho_dot = attributable(truth_at(t0), R, R_dot)
 
     # log weight the truth would get as a node, as in weights
     _, Q_t = fit_attributables(A_true[None], np.array([t_rho]),

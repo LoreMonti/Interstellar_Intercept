@@ -11,7 +11,7 @@ Conway, Celest. Mech. 39, 199 (1986) (Laguerre step).
 import numpy as np
 
 
-SMALL_Z  = 1e-8    # below this |z|, use the z = 0 limit
+SMALL_Z  = 1e-2    # below this |z|, use the Taylor series
 MAX_ITER = 50      # Newton iterations before giving up
 TOL      = 1e-12   # relative: stop when |step| < TOL * (1 + |chi|)
 
@@ -22,10 +22,16 @@ TOL      = 1e-12   # relative: stop when |step| < TOL * (1 + |chi|)
 def stumpff_c(z):
     """
     Stumpff function C(z) = (1 - cos sqrt z) / z,
-    extended to z < 0 (cosh) and to z = 0 (limit 1/2).
+    extended to z < 0 (cosh).
+
+    Near z = 0 the closed form subtracts two nearly equal
+    numbers and loses digits as eps / z (1e-8 at z = 2e-8), so
+    for |z| < SMALL_Z the Taylor series is used; its first
+    neglected term is below 1e-18 there.
     """
     z      = np.asarray(z, dtype=np.float64)
-    result = np.full(z.shape, 1.0 / 2.0)    # the z = 0 case
+    result = (1 / 2 - z / 24 + z**2 / 720 - z**3 / 40320
+              + z**4 / 3628800)
 
     pos    = z >  SMALL_Z
     neg    = z < -SMALL_Z
@@ -42,10 +48,12 @@ def stumpff_c(z):
 def stumpff_s(z):
     """
     Stumpff function S(z) = (sqrt z - sin sqrt z) / (sqrt z)^3,
-    extended to z < 0 (sinh) and to z = 0 (limit 1/6).
+    extended to z < 0 (sinh); Taylor series for |z| < SMALL_Z,
+    as in stumpff_c.
     """
     z      = np.asarray(z, dtype=np.float64)
-    result = np.full(z.shape, 1.0 / 6.0)    # the z = 0 case
+    result = (1 / 6 - z / 120 + z**2 / 5040 - z**3 / 362880
+              + z**4 / 39916800)
 
     pos    = z >  SMALL_Z
     neg    = z < -SMALL_Z

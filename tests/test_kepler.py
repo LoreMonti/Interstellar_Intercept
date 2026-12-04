@@ -6,6 +6,7 @@ a hand calculation, a limit, or a continuity requirement.
 """
 
 import numpy as np
+import pytest
 
 from isointercept.dynamics.kepler import (
     propagate,
@@ -43,15 +44,43 @@ def test_stumpff_limit_at_zero():
     assert np.allclose(stumpff_s(z), 1 / 6, rtol=1e-15)
 
 
-def test_stumpff_continuous_across_threshold():
+def test_stumpff_accurate_near_zero():
     """
-    Just inside and just outside the threshold the values must
-    agree: a jump here would make Newton's method misbehave.
-    The Taylor series gives C = 1/2 - z/24, S = 1/6 - z/120.
+    Against 40-digit arithmetic (mpmath) for |z| from 1e-12 to
+    10: relative error below 1e-13 everywhere. With the closed
+    form used down to |z| = 1e-8, cancellation gave 4e-9 at
+    z = 2e-8, enough to stall the solver on 30-minute steps.
     """
-    for z in [1.01e-8, -1.01e-8]:
-        assert np.isclose(stumpff_c(z), 1 / 2 - z / 24, rtol=1e-7)
-        assert np.isclose(stumpff_s(z), 1 / 6 - z / 120, rtol=1e-7)
+    mpmath = pytest.importorskip("mpmath")
+    mpmath.mp.dps = 40
+
+    z = np.concatenate([np.logspace(-12, 1, 200),
+                        -np.logspace(-12, 1, 200)])
+    exact_c, exact_s = [], []
+    for zi in z:
+        s = mpmath.sqrt(abs(zi))
+        if zi > 0:
+            exact_c.append(float((1 - mpmath.cos(s)) / zi))
+            exact_s.append(float((s - mpmath.sin(s)) / s**3))
+        else:
+            exact_c.append(float((mpmath.cosh(s) - 1) / -zi))
+            exact_s.append(float((mpmath.sinh(s) - s) / s**3))
+
+    assert np.max(np.abs(stumpff_c(z) / exact_c - 1)) < 1e-13
+    assert np.max(np.abs(stumpff_s(z) / exact_s - 1)) < 1e-13
+
+
+def test_short_step_converges():
+    """
+    The case that stalled before the series: a hyperbola at
+    1.46 au propagated by 30 minutes (|z| ~ 5e-8).
+    """
+    chi = solve_universal_kepler([217910056.73300692],
+                                 [41.001801222016695],
+                                 [-5.266993641150723e-09],
+                                 [1799.9999995809048], MU_SUN)
+
+    assert np.isfinite(chi[0])
 
 
 def test_stumpff_large_arguments_finite():

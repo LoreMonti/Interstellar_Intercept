@@ -8,9 +8,19 @@ determination is compared with simulation-based neural inference on simulated
 discoveries never seen in training, and the whole pipeline is replayed on the
 real discoveries of 1I/'Oumuamua, 2I/Borisov and 3I/ATLAS.
 
-> Work in progress: Steps 0 (literature) and 1 (simulator) are done; the
-> simulator reproduces JPL Horizons for 1I/'Oumuamua to 0.03 arcsec. Results,
-> figures and key numbers will be added as each step is completed.
+> Work in progress: Steps 0 (literature) and 1 (simulator) are done, and of
+> Step 2 the two classical methods C1 and C2. Results, figures and key numbers
+> will be added as each step is completed.
+
+**Key results so far**
+
+- The simulator reproduces JPL Horizons for 1I/'Oumuamua to 0.03 arcsec, and
+  Rubin's position to 39 m.
+- On two-night arcs, a least-squares orbit holds the truth inside its 95 %
+  covariance ellipsoid in only 29 % of 100 simulated discoveries; systematic
+  ranging does so in 94 %.
+- From three nights on both are calibrated (90–95 %), with least squares 25 to
+  40 times faster (0.3 s against 6.6–11.3 s per arc).
 
 ## Contents
 
@@ -52,9 +62,11 @@ with the Stumpff functions
 C(z) = \frac{1 - \cos\sqrt{z}}{z}, \qquad S(z) = \frac{\sqrt{z} - \sin\sqrt{z}}{\sqrt{z}^{\,3}} ,
 ```
 
-continued to $`z \lt 0`$ with $`\cosh`$ and $`\sinh`$ and replaced by their
-limits $`1/2`$ and $`1/6`$ for $`|z| \lt 10^{-8}`$, where the closed forms lose
-all digits to cancellation.
+continued to $`z \lt 0`$ with $`\cosh`$ and $`\sinh`$. Near $`z = 0`$ the
+closed forms subtract nearly equal numbers and lose digits as $`\varepsilon/z`$
+(a relative error of $`4\times10^{-9}`$ at $`z = 5\times10^{-8}`$, which a
+30-minute step reaches), so for $`|z| \lt 10^{-2}`$ they are replaced by their
+Taylor series to $`z^4`$, accurate to $`10^{-18}`$ there.
 
 The equation is solved for $`\chi`$ with the Laguerre–Conway step [3]
 
@@ -65,10 +77,26 @@ The equation is solved for $`\chi`$ with the Laguerre–Conway step [3]
 which reduces to Newton's step $`F/F'`$ where the curvature $`F''`$ is small.
 Plain Newton failed on about 1 orbit in 20 000 (nearly parabolic or very
 eccentric ones), where the tangent overshoots; Laguerre–Conway converged on
-all 400 000 orbits tested, in at most 22 iterations. The starting guess for a
-hyperbola is Vallado's logarithmic one [2], because $`\chi`$ grows only like
-$`\ln\Delta t`$ there and a linear guess overflows $`\cosh`$. The state then
-follows from the Lagrange coefficients
+all 400 000 orbits tested, in at most 22 iterations.
+
+For a hyperbola $`\chi`$ grows only like $`\ln\Delta t`$, so a linear
+starting guess overflows $`\cosh`$ on long times, and Vallado's logarithmic
+guess $`\chi_{0,\mathrm{V}}`$ [2] is used there. That guess is asymptotic: on a
+fast hyperbola over a few days it was 80 times too large or even had the wrong
+sign. The guess is therefore the smaller in size of the two forms,
+
+```math
+\chi_0 = \mathrm{sign}(\Delta t)\,\min\left(\frac{\sqrt{\mu}\,|\Delta t|}{r_0},\ |\chi_{0,\mathrm{V}}|\right),
+```
+
+the first from $`d\chi/dt = \sqrt{\mu}/r`$ at short times. Near perihelion
+$`F' = r`$ is small and even the Laguerre step can land far beyond the root.
+Since $`F' = r \gt 0`$, $`F`$ is increasing and its sign tells on which side of
+the root $`\chi`$ lies, so each object keeps a bracket
+$`[\chi_{\mathrm{lo}}, \chi_{\mathrm{hi}}]`$ and bisects when a step leaves it.
+Both fixes came from systematic ranging (see [Method](#method)), which tries
+exactly the orbits a random test rarely contains; with them, 2.8 million
+random orbits converge. The state then follows from the Lagrange coefficients
 
 ```math
 \mathbf r = f\,\mathbf r_0 + g\,\mathbf v_0, \qquad \mathbf v = \dot{f}\,\mathbf r_0 + \dot{g}\,\mathbf v_0 ,
@@ -162,21 +190,208 @@ $`\alpha`$ is $`\sigma/\cos\delta`$.
 
 ## Method
 
-*To be written with Step 2: the simulator, the inference methods and their
-training setup.*
+The question of Step 2 is what a few nights of angles say about the orbit.
+Every method below gets the same arcs and returns either one orbit with a
+covariance or a distribution over orbits; Step 3 turns that into a probability
+of intercept.
+
+### The benchmark
+
+Five hundred discoveries are simulated once and shared by every method
+(`studies/2_inference/make_benchmark.py`, seed 2026). For each object the
+prior gives the perihelion state; the time of perihelion is uniform over a
+year of survey, with a 180-day margin so that objects found before and after
+perihelion both occur. One year of the cadence above is run, an object counts
+as discovered once at least 2 nights hold a visible pair, and the first 10
+such nights are kept. To vary the arc length, `first_nights` cuts each arc to
+its first 2, 3, 5 or 10 nights. It took 1478 draws to get 500 discoveries:
+most objects of the prior never become brighter than $`V = 24.5`$. The median
+arc has 20 observations and the median $`H`$ of the discovered objects is
+16.9, against $`H \in [15, 23]`$ drawn.
+
+| Parameter | Value | Why |
+|---|---|---|
+| Objects | 500 (first 100 used below) | enough for a 95 % coverage to $`\pm 2`$ % at 500 |
+| Survey start | MJD 61000 | inside the LSST era |
+| Survey length | 122 nights (1 year) | one full season of every sky region |
+| Nights kept | 10 | longer arcs no longer change the decision |
+| Discovery | 2 nights with a pair | an LSST-like tracklet linkage |
+| $`H`$ | uniform, 15 to 23 | from Borisov-sized to small 'Oumuamua-like bodies |
+
+### C1: Gauss initial orbit and least squares
+
+Gauss's method [1, ch. 5] uses three observations, at times
+$`t_1 \lt t_2 \lt t_3`$ with directions $`\hat{\mathbf L}_i`$ and observer
+positions $`\mathbf R_i`$. If the arc is short, the positions at $`t_1, t_3`$
+follow from the middle one through the Lagrange series truncated after the
+first terms,
+
+```math
+f_i \approx 1 - \frac{\mu\,\tau_i^2}{2r_2^3}, \qquad g_i \approx \tau_i - \frac{\mu\,\tau_i^3}{6r_2^3}, \qquad \tau_i = t_i - t_2 ,
+```
+
+and requiring the three positions $`\mathbf R_i + \rho_i\hat{\mathbf L}_i`$ to
+lie in one plane gives the distance $`\rho_2 = A + \mu B / r_2^3`$ in terms of
+determinants of the directions. With $`r_2^2 = |\mathbf R_2 + \rho_2\hat{\mathbf L}_2|^2`$
+this becomes one polynomial of degree 8,
+
+```math
+r_2^8 + a\,r_2^6 + b\,r_2^3 + c = 0, \qquad a = -(A^2 + 2AE + R_2^2), \quad b = -2\mu B (A + E), \quad c = -\mu^2 B^2 ,
+```
+
+with $`E = \mathbf R_2\cdot\hat{\mathbf L}_2`$. Each positive real root with
+$`\rho_2 \gt 0`$ is a candidate orbit; more than one can survive, which is the
+range ambiguity of angles-only orbit determination. Gauss ignores light time,
+which sets a floor of about $`6\times10^4`$ km on its error however short the
+arc, so it is only a starting point.
+
+Differential correction then fits all $`N`$ observations with the exact model
+(propagation and light time). The residuals, computed minus observed, are
+angles on the sky divided by the noise,
+
+```math
+r_{\alpha,j} = \frac{(\alpha_j^{\mathrm{c}} - \alpha_j)\cos\delta_j}{\sigma}, \qquad r_{\delta,j} = \frac{\delta_j^{\mathrm{c}} - \delta_j}{\sigma},
+```
+
+with $`\Delta\alpha`$ wrapped to $`(-\pi, \pi]`$. Because they are in units of
+$`\sigma`$, Gauss–Newton gives the covariance of the state directly:
+
+```math
+P = (J^TJ)^{-1}, \qquad \Delta\mathbf x = -P\,J^T\mathbf r ,
+```
+
+with $`J`$ by central differences (steps $`10^{-7}|\mathbf r|`$ and
+$`10^{-7}|\mathbf v|`$). A step that raises the cost is halved; when no
+halving helps the fit is at the minimum. The loop stops when every
+$`|\Delta x_k| \lt 10^{-3}\sqrt{P_{kk}}`$. Every Gauss candidate is corrected
+and the one with the lowest cost is kept. On a noiseless arc the fit returns
+the true state to 2 m.
+
+The weakness is built in: $`P`$ is the curvature of the cost at its minimum,
+a Gaussian ellipsoid. On two nights the cost valley in distance is long and
+curved, and an ellipsoid cannot follow it.
+
+### C2: systematic ranging
+
+Ranging [8] parameterises an orbit at the mid-arc epoch $`t_0`$ by what the
+angles fix well, the *attributable* $`A = (\alpha, \delta, \dot\alpha, \dot\delta)`$,
+and by what they hardly fix, the distance $`\rho`$ from the observer and the
+radial velocity $`\dot\rho`$. With $`\hat{\mathbf u}(\alpha, \delta)`$ the line
+of sight,
+
+```math
+\mathbf r = \mathbf R + \rho\,\hat{\mathbf u}, \qquad \mathbf v = \dot{\mathbf R} + \dot\rho\,\hat{\mathbf u} + \rho\left(\dot\alpha\,\partial_\alpha\hat{\mathbf u} + \dot\delta\,\partial_\delta\hat{\mathbf u}\right),
+```
+
+where $`|\partial_\alpha\hat{\mathbf u}| = \cos\delta`$. The unknown pair
+$`(\rho, \dot\rho)`$ is covered by a grid: 60 values of $`\ln\rho`$ from 0.003
+to 10 au and 61 of $`\dot\rho`$ from $`-100`$ to $`100`$ km/s. At each node the
+attributable is fitted to all observations (Gauss–Newton as in C1, all nodes
+at once), which makes every node a full orbit with cost
+$`Q = \sum r^2`$, and the node gets the weight
+
+```math
+w \propto e^{-Q/2}\,p(\rho, \dot\rho), \qquad p \propto \rho\;[v_\infty \lt 200\ \mathrm{km/s}] ,
+```
+
+where the factor $`\rho`$ is the cell size of a grid uniform in $`\ln\rho`$
+and the cut keeps every hyperbola up to 200 km/s; the prior used for
+asteroids, as in JPL's Scout, does not admit hyperbolic orbits at all.
+
+| Choice | Value | Why |
+|---|---|---|
+| Grid in $`\ln\rho`$ | 60 nodes, 0.003–10 au | covers near-Earth flybys to the discovery limit, equal resolution per decade |
+| Grid in $`\dot\rho`$ | 61 nodes, $`\pm 100`$ km/s | above any $`v_\infty`$ of the prior plus Earth's motion |
+| Fit per node | 12 Gauss–Newton iterations, step halving | the attributable must be at its optimum, or $`Q`$ and the peak are wrong |
+| Normal matrix | scaled by its diagonal | angles and angular rates differ by nine orders of magnitude |
+| Refinement | $`41\times41`$ grid over the box holding 99.99 % of the weight | until 200 nodes count, at most 5 times |
+
+Two numerical details decide whether the result is right. First, the normal
+matrix $`J^TJ`$ of the attributable looked singular, with entries from
+$`10^{11}`$ to $`10^{20}`$; it is not, and dividing it by its diagonal,
+$`M_{ij} = (J^TJ)_{ij}/(d_i d_j)`$ with $`d_i = \sqrt{(J^TJ)_{ii}}`$, solves it
+cleanly. Second, on three nights the posterior is narrower than one cell of
+the coarse grid, and a single node takes all the weight. The grid is therefore
+refined around the weight, each new node starting from the attributable of its
+old neighbour, until the effective number of nodes
+$`n_{\mathrm{eff}} = 1/\sum w_i^2`$ reaches 200.
 
 ## Baselines
 
-*Gauss initial orbit with differential correction, systematic ranging, and
-MCMC as the reference posterior.*
+C1 and C2 are the classical baselines and C3 (MCMC, to come) the reference
+posterior. All methods see the same benchmark arcs, cut to the same number of
+nights, with the same noise model, and are judged by the same test: a
+method is calibrated if the truth falls inside its 95 % region in 95 % of the
+arcs. For C1 the region is the covariance ellipsoid,
+$`d^2 = \mathbf e^TP^{-1}\mathbf e \lt 12.59`$ (the 95 % point of $`\chi^2_6`$,
+with $`\mathbf e`$ the error of the fitted state); for C2 it is the set of
+highest-weight nodes holding 95 % of the weight, and the truth is placed on
+the grid by fitting its attributable like any node.
 
 ## Results
 
-*Pending.*
+Coverage of the classical methods on the first 100 benchmark objects, each arc
+cut to its first 2, 3, 5 or 10 nights
+(`studies/2_inference/coverage_c1_c2.py`):
+
+| Method | Nights | Failed fits | Truth inside 95 % region | Median level | Time per arc |
+|---|---|---|---|---|---|
+| C1 | 2 | 7 | 29 % | d² = 244.5 | 0.32 s |
+| C1 | 3 | 0 | 90 % | d² = 5.9 | 0.25 s |
+| C1 | 5 | 0 | 95 % | d² = 5.4 | 0.29 s |
+| C1 | 10 | 0 | 94 % | d² = 4.9 | 0.30 s |
+| C2 | 2 | 0 | 94 % | 0.48 | 4.0 s |
+| C2 | 3 | 0 | 93 % | 0.38 | 6.6 s |
+| C2 | 5 | 0 | 95 % | 0.35 | 11.3 s |
+
+A calibrated method puts the truth inside its 95 % region in 95 % of the
+arcs; with 100 arcs the binomial standard error is 2 %, so anything from
+about 91 % to 99 % is consistent with calibration. For C1 the median level is
+the median $`d^2`$, which for a calibrated Gaussian is 5.35 (the median of
+$`\chi^2_6`$); for C2 it is the median weight of the nodes that beat the
+truth, 0.5 if calibrated. The C1 coverage on two nights is over the 93 arcs
+whose fit converged.
+
+On two nights C1 breaks down: 7 fits fail, and where they converge the
+covariance holds the truth in only 29 % of the arcs, with a median
+$`d^2`$ of 244 instead of 5.35. Ranging, on the same arcs, is calibrated (94 %).
+From three nights on the Gaussian approximation is adequate and C1 is
+calibrated within the noise, at 1/25 to 1/40 of the cost of C2.
 
 ## Discussion and limitations
 
-*Pending.*
+**Where each method wins.** C2 is calibrated at every arc length tested and
+the only classical method usable on two nights, which is when a launch
+decision is most urgent. C1 is 13 to 40 times faster and as good from three
+nights on, so in practice it takes over once the arc reaches three nights.
+Neither is fast enough to run inside a decision loop over thousands of
+simulated futures, which is the motivation for the neural methods to come.
+
+**What mattered most.** Not the method but the numerics under it: two
+convergence failures of the Kepler solver, a normal matrix with entries over
+nine orders of magnitude, and a grid coarser than the posterior. Each of them
+turned a calibrated method into one that looked uncalibrated (45 % coverage
+on three nights before the grid refinement).
+
+**Where the result is not perfect.** On three and five nights the median level
+of C2 is 0.35–0.38 rather than 0.5: the truth sits closer to the peak than a
+calibrated posterior would put it, so the C2 posterior is somewhat wider than
+necessary, likely because the refined grid still has cells comparable to the
+posterior width. C1 at three nights (90 %) is at the low edge of the
+acceptable range. Both are within two standard errors with 100 arcs; the full
+500 would tell them apart.
+
+**What the model leaves out.** Two-body motion around the Sun only, no planets
+and no non-gravitational acceleration ('Oumuamua had one); Gaussian noise of
+exactly known size, with no outliers, no timing errors and no star-catalogue
+biases; a single observatory. Real short arcs are harder on all counts.
+
+**What is not novel.** Gauss's method, least-squares orbit determination and
+systematic ranging are standard [1, 2, 8]. The changes here are a prior that
+admits hyperbolic orbits up to $`v_\infty = 200`$ km/s, and grid refinement
+until the effective number of nodes is large enough. The new part of the
+project is the comparison with neural inference and its use in a launch
+decision, still to come.
 
 ## Getting started
 
@@ -195,7 +410,35 @@ downloaded by astropy on first use and read from its cache afterwards.
 
 ### Usage
 
-*Pending.*
+Run from the repository root:
+
+| script | what it does |
+|---|---|
+| `studies/2_inference/make_benchmark.py` | simulates the 500 discoveries, writes `data/benchmark.npz` (a few minutes) |
+| `studies/2_inference/coverage_c1_c2.py` | coverage of C1 and C2 against arc length, writes `studies/2_inference/results/coverage_c1_c2.md` (about 40 minutes) |
+
+```bash
+python studies/2_inference/make_benchmark.py
+python studies/2_inference/coverage_c1_c2.py
+```
+
+As a library, a two-night arc of 1I/'Oumuamua and its ranging posterior:
+
+```python
+import numpy as np
+from isointercept.inference.classical.ranging import ranging
+from isointercept.simulate.astrometry import observe
+from isointercept.simulate.cadence import simulate_arc
+
+mu = 1.32712440018e11                                   # km^3/s^2
+r0 = np.array([1.858154937534548e8, 7.489462109555319e7, 3.574798909833158e7])
+v0 = np.array([41.42575209997117, 2.291692741411083, 16.72624069521949])
+mjd, ra, dec = simulate_arc(np.random.default_rng(0), r0, v0, 58051.0,
+                            22.08, 58049, 2, mu)
+
+t0, rho, rho_dot, w, X, Q = ranging(mjd, ra, dec, mu)
+print(f"distance: {np.sum(w * rho) / 1.495978707e8:.2f} au (weighted mean)")
+```
 
 ## Repository layout
 
@@ -210,9 +453,13 @@ Interstellar_Intercept/
 │   │   └── prior.py     # v_inf from G-star kinematics, perihelion state
 │   ├── simulate/
 │   │   ├── astrometry.py # light-time corrected ra, dec
-│   │   └── cadence.py   # magnitude, visibility, LSST-like cadence, noise
+│   │   ├── cadence.py   # magnitude, visibility, LSST-like cadence, noise
+│   │   └── discovery.py # objects from the prior, discovery, arc cuts
 │   ├── inference/
-│   │   ├── classical/   # Gauss + least squares, systematic ranging, MCMC
+│   │   ├── classical/
+│   │   │   ├── gauss.py         # Gauss initial orbit, degree-8 polynomial
+│   │   │   ├── least_squares.py # differential correction and covariance (C1)
+│   │   │   └── ranging.py       # systematic ranging on (rho, rho_dot) (C2)
 │   │   └── neural/      # set encoders, NPE, flow matching, importance sampling
 │   ├── transfer/        # Lambert solver, porkchop grids, learned surrogate
 │   ├── decision/        # feasibility probability, value of information, policies
@@ -235,11 +482,13 @@ Warnings are errors, so a silent `nan` or overflow fails the suite. Every test
 compares with a value known independently of the code.
 
 - **Propagation** (`test_kepler.py`): Stumpff values at $`z = \pm 1`$ by hand,
-  their limits and continuity at the small-$`z`$ threshold; a quarter turn on a
+  their limits, and agreement with 40-digit `mpmath` near $`z = 0`$; a quarter turn on a
   circle; 40 000 random hyperbolas and ellipses solved to a residual below
   $`10^{-10}`$, including the nearly parabolic cases where Newton failed;
   conservation of energy and angular momentum (a wrong sign in $`f, g, \dot{f},
-  \dot{g}`$ breaks one of them); forward-then-back round trips.
+  \dot{g}`$ breaks one of them); forward-then-back round trips; and the three
+  cases that once failed (a 30-minute step, a wrong-sign starting guess, a
+  step through perihelion), each failing on the old code.
 - **Observer** (`test_ground.py`): Rubin's heliocentric state against JPL
   Horizons to 1 km (a missing Sun term would be off by $`10^6`$ km, a missing
   site by 6400 km); the site distance from Earth's centre.
@@ -253,6 +502,25 @@ compares with a value known independently of the code.
 - **Brightness and cadence** (`test_cadence.py`): magnitude against Horizons to
   0.005 mag (distances in km instead of au would add 82 mag); visible hours
   against Horizons altitudes; the pair cadence; noise of 0.1 arcsec within 5 %.
+- **Gauss** (`test_gauss.py`): on 'Oumuamua one candidate lies close to the
+  truth, and every candidate is in front of the observer
+  ($`\rho_2 \gt 0`$); on light-time-free angles the error shrinks as
+  $`\tau^2`$ with the arc (a missing term of the polynomial breaks the
+  scaling); on real angles it stops at the light-time floor of about
+  $`6\times10^4`$ km.
+- **Least squares** (`test_least_squares.py`): a noiseless arc fitted to the
+  true state within 10 km from Gauss's guess; over 100 noisy arcs the mean
+  $`d^2`$ is 6 and 95 % fall below 12.59 (residuals not divided by $`\sigma`$,
+  or without $`\cos\delta`$, would move the mean far from 6).
+- **Discovery** (`test_discovery.py`): arcs cut to pairs on 10 nights; a faint
+  object is never discovered; `first_nights` keeps whole nights.
+- **Ranging** (`test_ranging.py`): batched prediction against `observe`; the
+  attributable-to-state map rebuilds the true state (a missing $`\cos\delta`$
+  in $`\partial_\alpha\hat{\mathbf u}`$ moves the velocity by km/s);
+  residuals of a 1 $`\sigma`$ offset equal $`-1`$; the fit at the true
+  $`(\rho, \dot\rho)`$ finds the true attributable; the $`v_\infty`$ cut
+  gives zero weight; a two-night arc of 'Oumuamua inside its 95 % region and
+  spread over a range of distances.
 - **End to end** (`test_end_to_end.py`): a least-squares fit to noiseless
   simulated angles, started 1 % away, returns the true state to $`10^{-6}`$, so
   frames, units, times and light time are consistent across all modules.
@@ -271,6 +539,7 @@ Progress, step by step with the lessons learned, is tracked in
 5. R. Schönrich, J. Binney, W. Dehnen, *Local kinematics and the local standard of rest*, MNRAS 403, 1829 (2010).
 6. R. S. Park, W. M. Folkner, J. G. Williams, D. H. Boggs, *The JPL planetary and lunar ephemerides DE440 and DE441*, Astronomical Journal 161, 105 (2021).
 7. E. Bowell et al., *Application of photometric models to asteroids*, in *Asteroids II*, University of Arizona Press (1989), 524.
+8. D. Farnocchia, S. R. Chesley, M. Micheli, *Systematic ranging and late warning asteroid impacts*, Icarus (2015), doi:10.1016/j.icarus.2015.05.032.
 
 The full literature review of Step 0, with the works that define the novelty of
 this project, is in [studies/0_literature](studies/0_literature/README.md).

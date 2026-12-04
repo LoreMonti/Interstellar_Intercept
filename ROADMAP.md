@@ -24,8 +24,15 @@ The theory lives in the [README](README.md); this file records what was done, st
 
 ## Step 2 — Orbit inference: classical against neural
 
-- [ ] C1: Gauss initial orbit + differential correction (linearized covariance)
-- [ ] C2: systematic ranging on the $`(\rho, \dot\rho)`$ plane (operational baseline)
+- [x] Benchmark: 500 simulated discoveries (prior, one year of LSST-like cadence, first 10 nights), the same for every method
+- [x] C1: Gauss initial orbit + differential correction (linearized covariance)
+
+*Lesson: Gauss's method is only a starting point. It ignores light time, which sets a floor of about $`6\times10^4`$ km on its error however short the arc; the least-squares fit removes it. The fit then stalled on 30-minute steps, and the cause was two levels down: the Stumpff closed forms lose digits as $`\varepsilon/z`$, a relative error of $`4\times10^{-9}`$ at $`z = 5\times10^{-8}`$, enough to make the step jitter above tolerance (fixed with Taylor series below $`|z| = 10^{-2}`$). On two nights C1 fails as expected: the covariance ellipsoid holds the truth in only 29 % of the arcs.*
+
+- [x] C2: systematic ranging on the $`(\rho, \dot\rho)`$ plane (operational baseline)
+
+*Lesson: ranging found two bugs in the Kepler solver that 400 000 random orbits had not, because it tries the orbits a random sample rarely contains: fast hyperbolas over a few days, and steps through perihelion. Vallado's logarithmic guess is asymptotic and on short times had the wrong sign; Laguerre's step overshot where $`F' = r`$ is small. Both are fixed (smaller of two guesses; a bracket with bisection). Two more traps were numerical, not physical: the normal matrix looked singular only because angles and angular rates differ by nine orders of magnitude (scaling by its diagonal fixed it), and on three nights the posterior was narrower than one grid cell, so one node took all the weight and coverage looked like 45 % until the grid was refined around the peak. Coverage is now 94 % and 93 % on two and three nights.*
+
 - [ ] C3: MCMC (NUTS), the reference posterior
 - [ ] N1: neural posterior estimation with a normalizing flow
 - [ ] N2: flow-matching posterior estimation

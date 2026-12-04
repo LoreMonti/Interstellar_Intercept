@@ -79,8 +79,14 @@ def initial_guess(r0, vr0, alpha, dt, mu):
     Ellipse: chi grows about linearly with time, so
     chi0 = sqrt(mu) |alpha| dt.
     Hyperbola: chi grows only like a logarithm of time, and
-    the linear guess overshoots until cosh overflows; use
-    Vallado's logarithmic guess instead.
+    the linear guess overshoots until cosh overflows; Vallado's
+    logarithmic guess fixes long times. It is an asymptotic
+    form, though: for short times it can be far too large or
+    even have the wrong sign (chi0 = +1.8e4 against a solution
+    of -235 at r0 = 2.6 au, dt = -3 d), and the iteration then
+    diverges. For short times dchi/dt = sqrt(mu) / r gives
+    chi0 = sqrt(mu) dt / r0; take the smaller of the two in
+    size, with the sign of dt.
     """
     chi = np.sqrt(mu) * np.abs(alpha) * dt
 
@@ -92,8 +98,13 @@ def initial_guess(r0, vr0, alpha, dt, mu):
     denom = (r0[hyp] * vr0[hyp]
              + sgn * np.sqrt(-mu * a) * (1 - alpha[hyp] * r0[hyp]))
 
-    chi[hyp] = sgn * np.sqrt(-a) * np.log(
-        -2 * mu * alpha[hyp] * dt[hyp] / denom)
+    # a negative log argument gives NaN, which fmin ignores
+    with np.errstate(invalid="ignore", divide="ignore"):
+        chi_log = np.sqrt(-a) * np.log(
+            -2 * mu * alpha[hyp] * dt[hyp] / denom)
+    chi_short = np.sqrt(mu) * dt[hyp] / r0[hyp]
+
+    chi[hyp] = sgn * np.fmin(np.abs(chi_short), np.abs(chi_log))
 
     return chi
 

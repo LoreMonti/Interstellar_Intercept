@@ -163,6 +163,25 @@ def test_interstellar_range_converges():
     assert np.max(np.abs(residual(r0, vr0, alpha, dt, chi))) < 1e-10
 
 
+def test_fast_hyperbola_short_time_converges():
+    """
+    Two orbits met by systematic ranging: v_inf about 65 km/s,
+    a few days either way. Vallado's logarithmic guess gave
+    chi0 = +1.8e4 (wrong sign) and +1.8e4 (80 times too large)
+    against solutions of -235 and +221, and the iteration
+    diverged.
+    """
+    r0    = np.array([2.6379012496712964, 2.884]) * AU
+    vr0   = np.array([-69.2263, -72.28])
+    alpha = 1 / (np.array([-0.21522624383232966, -0.1921]) * AU)
+    dt    = np.array([-3.0104423118302615, 2.958]) * 86400
+
+    chi = solve_universal_kepler(r0, vr0, alpha, dt, MU_SUN)
+
+    assert np.all(np.sign(chi) == np.sign(dt))
+    assert np.max(np.abs(residual(r0, vr0, alpha, dt, chi))) < 1e-10
+
+
 def test_many_revolutions_ellipse_converges():
     """
     Eccentric ellipses over up to 95 years, many periods: the

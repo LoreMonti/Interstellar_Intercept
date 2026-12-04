@@ -182,6 +182,25 @@ def test_fast_hyperbola_short_time_converges():
     assert np.max(np.abs(residual(r0, vr0, alpha, dt, chi))) < 1e-10
 
 
+def test_through_perihelion_converges():
+    """
+    A fast hyperbola (a = -4.3 au) propagated back 264 days
+    through perihelion, met by systematic ranging. F' = r is
+    small at perihelion and Laguerre's step jumped to chi =
+    -2.2e6 against a root at -52043; the bracket brings it
+    back.
+    """
+    r0    = np.array([201987155.85637373])
+    vr0   = np.array([38.16792312947096])
+    alpha = np.array([-1.5489054092295414e-09])
+    dt    = np.array([-22840480.753311396])
+
+    chi = solve_universal_kepler(r0, vr0, alpha, dt, MU_SUN)
+
+    assert chi[0] == pytest.approx(-52043.346, abs=1e-2)
+    assert np.max(np.abs(residual(r0, vr0, alpha, dt, chi))) < 1e-10
+
+
 def test_many_revolutions_ellipse_converges():
     """
     Eccentric ellipses over up to 95 years, many periods: the

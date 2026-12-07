@@ -9,8 +9,8 @@ discoveries never seen in training, and the whole pipeline is replayed on the
 real discoveries of 1I/'Oumuamua, 2I/Borisov and 3I/ATLAS.
 
 > Work in progress: Steps 0 (literature) and 1 (simulator) are done, and of
-> Step 2 the two classical methods C1 and C2. Results, figures and key numbers
-> will be added as each step is completed.
+> Step 2 the classical methods C1, C2 and a first version of C3. Results,
+> figures and key numbers will be added as each step is completed.
 
 **Key results so far**
 
@@ -19,8 +19,11 @@ real discoveries of 1I/'Oumuamua, 2I/Borisov and 3I/ATLAS.
 - On two-night arcs, a least-squares orbit holds the truth inside its 95 %
   covariance ellipsoid in only 29 % of 100 simulated discoveries; systematic
   ranging does so in 94 %.
-- From three nights on both are calibrated (90–95 %), with least squares 25 to
-  40 times faster (0.3 s against 6.6–11.3 s per arc).
+- From three nights on both are calibrated (90–95 %), with least squares 17 to
+  24 times faster (0.2–0.3 s against 4–7 s per arc).
+- An MCMC sampler that evaluates the exact posterior gives the same median
+  distance as ranging, to 0.4 % of the 90 % interval on the typical arc; it
+  converges on 295 arcs out of 300.
 
 ## Contents
 
@@ -298,35 +301,123 @@ where the factor $`\rho`$ is the cell size of a grid uniform in $`\ln\rho`$
 and the cut keeps every hyperbola up to 200 km/s; the prior used for
 asteroids, as in JPL's Scout, does not admit hyperbolic orbits at all.
 
+On three nights this plain grid fails, and the reason shapes the method. The
+posterior in $`(\rho, \dot\rho)`$ becomes a ridge so thin and so diagonal that
+$`\ln\rho`$ and $`\dot\rho`$ are correlated to better than 0.9999: at a
+given $`\rho`$ only a band of $`\dot\rho`$ a few hundredths of a km/s wide
+fits the data, while the grid step is 3.3 km/s. The nodes then miss the ridge, and refining a box around the best
+of them zooms into the wrong place: on 'Oumuamua the best node had
+$`Q = 49`$ against $`Q = 1.2`$ on the ridge, and the truth lay outside the
+95 % region. So the grid follows the ridge instead:
+
+1. On the coarse grid the attributable is fitted at every node.
+2. At each $`\rho`$ of the grid, $`\dot\rho`$ is fitted together with the
+   attributable (five parameters), starting from the best node of that row.
+   This gives the ridge $`\dot\rho^*(\rho)`$, $`A^*(\rho)`$ and its width
+   across $`\dot\rho`$, $`\sigma = \sqrt{P_{55}}`$ with $`P = (J^TJ)^{-1}`$.
+3. From each of these 60 points the whole orbit is fitted, $`\rho`$ included
+   (six parameters). Each start slides to the bottom of its own valley, and
+   the distinct minima inside the prior are the peaks of the posterior. 13
+   distances are laid across each peak and join the axis.
+4. At each distance, 31 values of $`\dot\rho`$ cover $`\pm 6\sigma`$ around
+   the ridge, cut to the prior. A ridge that lies outside the prior can still
+   have a flank inside it, and that flank counts.
+5. Cells of the $`\ln\rho`$ axis holding more than 1/40 of the weight are split
+   in four, until none is left. The axis is uneven, so each node weighs
+   $`e^{-Q/2}\rho\;\Delta\ln\rho\;\Delta\dot\rho`$.
+
+Step 3 is what makes the method reliable. The true peak can be so thin that it
+falls between two distances of the coarse grid, and a false ridge elsewhere
+then has the lower cost: ranking the rows by cost put benchmark object 27 at
+0.35 au with $`Q = 733`$, while it is at 2.03 au. The check is simple and is
+part of the coverage study: the best node must fit the data at least as well
+as the true orbit does, to within 1 in $`Q`$.
+
 | Choice | Value | Why |
 |---|---|---|
-| Grid in $`\ln\rho`$ | 60 nodes, 0.003–10 au | covers near-Earth flybys to the discovery limit, equal resolution per decade |
-| Grid in $`\dot\rho`$ | 61 nodes, $`\pm 100`$ km/s | above any $`v_\infty`$ of the prior plus Earth's motion |
-| Fit per node | 12 Gauss–Newton iterations, step halving | the attributable must be at its optimum, or $`Q`$ and the peak are wrong |
-| Normal matrix | scaled by its diagonal | angles and angular rates differ by nine orders of magnitude |
-| Refinement | $`41\times41`$ grid over the box holding 99.99 % of the weight | until 200 nodes count, at most 5 times |
+| Coarse grid | 60 values of $`\ln\rho`$ (0.003–10 au) × 61 of $`\dot\rho`$ ($`\pm 100`$ km/s) | near-Earth flybys to the discovery limit; the prior in $`\dot\rho`$ |
+| Peaks | full-orbit fits from 60 distances | finds peaks thinner than the grid step, and more than one |
+| Rows kept | cost within 60 of the best | $`e^{-30}`$ of the peak density |
+| Refinement | no cell above 1/40 of the weight | resolves thin peaks and wide posteriors alike |
+| Normal matrix | scaled by its diagonal | angles, angular rates and $`\dot\rho`$ differ by up to nine orders of magnitude |
 
-Two numerical details decide whether the result is right. First, the normal
-matrix $`J^TJ`$ of the attributable looked singular, with entries from
-$`10^{11}`$ to $`10^{20}`$; it is not, and dividing it by its diagonal,
-$`M_{ij} = (J^TJ)_{ij}/(d_i d_j)`$ with $`d_i = \sqrt{(J^TJ)_{ii}}`$, solves it
-cleanly. Second, on three nights the posterior is narrower than one cell of
-the coarse grid, and a single node takes all the weight. The grid is therefore
-refined around the weight, each new node starting from the attributable of its
-old neighbour, until the effective number of nodes
-$`n_{\mathrm{eff}} = 1/\sum w_i^2`$ reaches 200.
+Two numerical details decide whether the fits are right. The normal matrix
+looked singular, with entries from $`10^{11}`$ to $`10^{20}`$; it is not, and
+dividing it by its diagonal, $`M_{ij} = (J^TJ)_{ij}/(d_i d_j)`$ with
+$`d_i = \sqrt{(J^TJ)_{ii}}`$, solves it cleanly. Along the ridge $`M`$ is also
+nearly singular, so the plain Gauss–Newton step is huge in one combination of
+parameters; capping it component by component turned it off the descent
+direction and the fit stalled. Levenberg–Marquardt solves
+$`(M + \lambda I)\,\Delta = \mathbf g`$ instead, with $`\lambda`$ divided by 3
+after a step that lowers $`Q`$ and multiplied by 10 otherwise.
+
+### C3: MCMC
+
+C3 samples the posterior itself, with no grid, to serve as the reference for
+the other methods:
+
+```math
+\ln p(\boldsymbol\theta \mid \text{data}) = -\tfrac12 Q(\boldsymbol\theta) + \ln\rho + \text{const}, \qquad \boldsymbol\theta = (\ln\rho, \dot\rho, \alpha, \delta, \dot\alpha, \dot\delta),
+```
+
+with the same prior as ranging ($`\ln\rho`$ is the Jacobian of sampling in
+$`\ln\rho`$). Two versions are planned, built independently so that each
+checks the other: an adaptive random-walk Metropolis (done), and NUTS on a
+differentiable propagator (to come).
+
+A random walk in $`\boldsymbol\theta`$ does not work: the posterior is the
+thin, curved ridge above, a step with one fixed covariance cannot follow it,
+and on two nights the chains stayed where they started (split
+$`\hat R = 4.8`$). The chains therefore move in coordinates that straighten
+the ridge, taken from ranging:
+
+```math
+\dot\rho = \dot\rho^*(\ln\rho) + \sigma(\ln\rho)\,z, \qquad A = A^*(\ln\rho) + \mathbf s(\ln\rho)\,\sigma z + \delta A ,
+```
+
+where $`\dot\rho^*`$, $`A^*`$ are the mean and $`\sigma`$ the spread of the
+ranging posterior at each distance, $`\mathbf s = dA/d\dot\rho`$ across it, all
+interpolated linearly in $`\ln\rho`$. The map is triangular and its Jacobian is
+$`\sigma(\ln\rho)`$, which multiplies the density. In these coordinates
+$`(\ln\rho, z, \delta A)`$ the proposal is Gaussian with the covariance of the
+chains themselves, adapted during warm-up [9] and then frozen.
+
+Some arcs have two separate peaks in distance, which no random walk crosses.
+Every second step is therefore a jump,
+$`\mathbf x' = \mathbf x + \mathbf x_a - \mathbf x_b`$: four times out of five
+$`a`$ and $`b`$ are two other chains (differential evolution [11]), once they
+are two ranging nodes, which also frees a chain alone on its peak. Both are
+symmetric, so the Metropolis rule is unchanged.
+
+| Choice | Value | Why |
+|---|---|---|
+| Chains | 32, vectorised | enough for split $`\hat R`$ and for the jumps |
+| Steps | 3000 warm-up, 10 000 kept per chain | brings split $`\hat R`$ below 1.01 also on most arcs with two peaks |
+| Starts | half by ranging weight, half by weight$`^{0.1}`$ | over-dispersed starts make agreement a test of convergence [10] |
+| Outliers | in the first half of warm-up, a chain 10 below the median log density restarts from another | a chain alone on a negligible peak would stay there (as in DREAM [12]) |
+| Proposal | $`2.38/\sqrt{d}`$ times the adapted covariance, scale tuned to 25 % acceptance | the classic optimum for random-walk Metropolis |
+| Convergence | split $`\hat R \lt 1.01`$, effective sample size [10] | per coordinate, the worst one reported |
+
+C3 is not independent of C2: ranging sets its coordinates, its starts and some
+of its jumps. The density is evaluated exactly at every step, but a peak that
+ranging does not know is one the chains are unlikely to visit: with an earlier
+version of C2, which picked false ridges, C3 converged on them with
+$`\hat R = 1.007`$. Agreement between the two is therefore no proof that the
+peak is right; the cost check of C2 against the truth is. NUTS started without
+ranging will be the independent check.
 
 ## Baselines
 
-C1 and C2 are the classical baselines and C3 (MCMC, to come) the reference
-posterior. All methods see the same benchmark arcs, cut to the same number of
+C1 and C2 are the classical baselines and C3 (MCMC) the reference posterior. All methods see the same benchmark arcs, cut to the same number of
 nights, with the same noise model, and are judged by the same test: a
 method is calibrated if the truth falls inside its 95 % region in 95 % of the
 arcs. For C1 the region is the covariance ellipsoid,
 $`d^2 = \mathbf e^TP^{-1}\mathbf e \lt 12.59`$ (the 95 % point of $`\chi^2_6`$,
 with $`\mathbf e`$ the error of the fitted state); for C2 it is the set of
 highest-weight nodes holding 95 % of the weight, and the truth is placed on
-the grid by fitting its attributable like any node.
+the grid by fitting its attributable like any node; for C3 it is the
+highest-density region in all six coordinates, and the level of the truth is
+the fraction of samples with a higher density.
 
 ## Results
 
@@ -334,15 +425,18 @@ Coverage of the classical methods on the first 100 benchmark objects, each arc
 cut to its first 2, 3, 5 or 10 nights
 (`studies/2_inference/coverage_c1_c2.py`):
 
-| Method | Nights | Failed fits | Truth inside 95 % region | Median level | Time per arc |
+| Method | Nights | Failed or missed | Truth inside 95 % region | Median level | Time per arc |
 |---|---|---|---|---|---|
 | C1 | 2 | 7 | 29 % | d² = 244.5 | 0.32 s |
-| C1 | 3 | 0 | 90 % | d² = 5.9 | 0.25 s |
-| C1 | 5 | 0 | 95 % | d² = 5.4 | 0.29 s |
-| C1 | 10 | 0 | 94 % | d² = 4.9 | 0.30 s |
-| C2 | 2 | 0 | 94 % | 0.48 | 4.0 s |
-| C2 | 3 | 0 | 93 % | 0.38 | 6.6 s |
-| C2 | 5 | 0 | 95 % | 0.35 | 11.3 s |
+| C1 | 3 | 0 | 90 % | d² = 5.9 | 0.24 s |
+| C1 | 5 | 0 | 95 % | d² = 5.4 | 0.28 s |
+| C1 | 10 | 0 | 94 % | d² = 4.9 | 0.29 s |
+| C2 | 2 | 0 | 94 % | 0.48 | 4.5 s |
+| C2 | 3 | 0 | 92 % | 0.51 | 4.1 s |
+| C2 | 5 | 0 | 94 % | 0.52 | 6.7 s |
+
+"Missed" counts the C2 grids whose best node fits worse than the truth by more
+than 1 in $`Q`$.
 
 A calibrated method puts the truth inside its 95 % region in 95 % of the
 arcs; with 100 arcs the binomial standard error is 2 %, so anything from
@@ -356,30 +450,45 @@ On two nights C1 breaks down: 7 fits fail, and where they converge the
 covariance holds the truth in only 29 % of the arcs, with a median
 $`d^2`$ of 244 instead of 5.35. Ranging, on the same arcs, is calibrated (94 %).
 From three nights on the Gaussian approximation is adequate and C1 is
-calibrated within the noise, at 1/25 to 1/40 of the cost of C2.
+calibrated within the noise, at 1/17 to 1/24 of the cost of C2.
+
+C3 on the same arcs (`studies/2_inference/coverage_c3.py`):
+
+| Nights | Truth inside 95 % region | Median level | Shift from C2 (median, max) | Converged | Largest R-hat | Time per arc |
+|---|---|---|---|---|---|---|
+| 2 | 94 % | 0.56 | 0.004, 0.114 | 97 % | 1.359 | 39 s |
+| 3 | 93 % | 0.55 | 0.002, 0.014 | 98 % | 1.125 | 37 s |
+| 5 | 96 % | 0.51 | 0.002, 0.010 | 100 % | 1.008 | 45 s |
+
+The shift is the difference between the C3 and C2 medians of $`\rho`$, in units
+of the C3 90 % interval. Converged means split $`\hat R \lt 1.01`$.
 
 ## Discussion and limitations
 
 **Where each method wins.** C2 is calibrated at every arc length tested and
 the only classical method usable on two nights, which is when a launch
-decision is most urgent. C1 is 13 to 40 times faster and as good from three
+decision is most urgent. C1 is 14 to 24 times faster and as good from three
 nights on, so in practice it takes over once the arc reaches three nights.
 Neither is fast enough to run inside a decision loop over thousands of
 simulated futures, which is the motivation for the neural methods to come.
 
 **What mattered most.** Not the method but the numerics under it: two
 convergence failures of the Kepler solver, a normal matrix with entries over
-nine orders of magnitude, and a grid coarser than the posterior. Each of them
-turned a calibrated method into one that looked uncalibrated (45 % coverage
-on three nights before the grid refinement).
+nine orders of magnitude, and a grid coarser than the posterior. The last one
+came back in a quieter form: a version of C2 with 92 % coverage on three
+nights, within the noise of a calibrated method, had settled on a false
+ridge in about one arc in ten. Coverage did not show it and neither did
+$`\hat R`$; comparing the best cost with that of the truth did.
 
-**Where the result is not perfect.** On three and five nights the median level
-of C2 is 0.35–0.38 rather than 0.5: the truth sits closer to the peak than a
-calibrated posterior would put it, so the C2 posterior is somewhat wider than
-necessary, likely because the refined grid still has cells comparable to the
-posterior width. C1 at three nights (90 %) is at the low edge of the
-acceptable range. Both are within two standard errors with 100 arcs; the full
-500 would tell them apart.
+**Where the result is not perfect.** C3 does not converge on 5 arcs of 300.
+Four have $`\hat R`$ between 1.01 and 1.13 and agree with C2 to 1 % of the
+interval. The fifth, object 81 on two nights ($`\hat R = 1.36`$), is not a
+short arc: its first two visible nights are 264 days apart, because the
+benchmark sets no limit on the gap between nights (object 31 has a gap of about
+200 days). On two nights C2 was also compared with a dense brute-force grid on
+five arcs: the medians of $`\rho`$ agree to 1 %, the 5 % and 95 % quantiles to
+about 8 % of the interval width. C1 at three nights (90 %) is at the low edge
+of the acceptable range; the full 500 objects would settle it.
 
 **What the model leaves out.** Two-body motion around the Sun only, no planets
 and no non-gravitational acceleration ('Oumuamua had one); Gaussian noise of
@@ -388,8 +497,9 @@ biases; a single observatory. Real short arcs are harder on all counts.
 
 **What is not novel.** Gauss's method, least-squares orbit determination and
 systematic ranging are standard [1, 2, 8]. The changes here are a prior that
-admits hyperbolic orbits up to $`v_\infty = 200`$ km/s, and grid refinement
-until the effective number of nodes is large enough. The new part of the
+admits hyperbolic orbits up to $`v_\infty = 200`$ km/s, and a grid that follows
+the ridge and its peaks. Adaptive Metropolis and differential-evolution jumps
+are standard too [9, 11]. The new part of the
 project is the comparison with neural inference and its use in a launch
 decision, still to come.
 
@@ -415,11 +525,13 @@ Run from the repository root:
 | script | what it does |
 |---|---|
 | `studies/2_inference/make_benchmark.py` | simulates the 500 discoveries, writes `data/benchmark.npz` (a few minutes) |
-| `studies/2_inference/coverage_c1_c2.py` | coverage of C1 and C2 against arc length, writes `studies/2_inference/results/coverage_c1_c2.md` (about 40 minutes) |
+| `studies/2_inference/coverage_c1_c2.py` | coverage of C1 and C2 against arc length, writes `studies/2_inference/results/coverage_c1_c2.md` (about 10 minutes on 9 cores) |
+| `studies/2_inference/coverage_c3.py` | coverage and convergence of C3 and its agreement with C2, writes `studies/2_inference/results/coverage_c3.md` (about 70 minutes on 9 cores) |
 
 ```bash
 python studies/2_inference/make_benchmark.py
 python studies/2_inference/coverage_c1_c2.py
+python studies/2_inference/coverage_c3.py
 ```
 
 As a library, a two-night arc of 1I/'Oumuamua and its ranging posterior:
@@ -436,7 +548,7 @@ v0 = np.array([41.42575209997117, 2.291692741411083, 16.72624069521949])
 mjd, ra, dec = simulate_arc(np.random.default_rng(0), r0, v0, 58051.0,
                             22.08, 58049, 2, mu)
 
-t0, rho, rho_dot, w, X, Q = ranging(mjd, ra, dec, mu)
+t0, rho, rho_dot, w, X, Q, ridge = ranging(mjd, ra, dec, mu)
 print(f"distance: {np.sum(w * rho) / 1.495978707e8:.2f} au (weighted mean)")
 ```
 
@@ -459,7 +571,8 @@ Interstellar_Intercept/
 │   │   ├── classical/
 │   │   │   ├── gauss.py         # Gauss initial orbit, degree-8 polynomial
 │   │   │   ├── least_squares.py # differential correction and covariance (C1)
-│   │   │   └── ranging.py       # systematic ranging on (rho, rho_dot) (C2)
+│   │   │   ├── ranging.py       # systematic ranging on (rho, rho_dot) (C2)
+│   │   │   └── mcmc.py          # adaptive Metropolis in ridge coordinates (C3)
 │   │   └── neural/      # set encoders, NPE, flow matching, importance sampling
 │   ├── transfer/        # Lambert solver, porkchop grids, learned surrogate
 │   ├── decision/        # feasibility probability, value of information, policies
@@ -520,7 +633,14 @@ compares with a value known independently of the code.
   residuals of a 1 $`\sigma`$ offset equal $`-1`$; the fit at the true
   $`(\rho, \dot\rho)`$ finds the true attributable; the $`v_\infty`$ cut
   gives zero weight; a two-night arc of 'Oumuamua inside its 95 % region and
-  spread over a range of distances.
+  spread over a range of distances; on a three-night arc where the grid once
+  chose a false ridge, the best node fits at least as well as the truth.
+- **MCMC** (`test_mcmc.py`): $`\hat R`$ and effective size on chains with known
+  answers; a correlated Gaussian with scales over many orders of magnitude
+  recovered to 5 %; two peaks 30 $`\sigma`$ apart sampled with their true
+  weights (a random walk alone would return 0.5 each); the log posterior equal
+  to that of the ranging nodes; three nights of 'Oumuamua converged, around the
+  truth and in agreement with ranging.
 - **End to end** (`test_end_to_end.py`): a least-squares fit to noiseless
   simulated angles, started 1 % away, returns the true state to $`10^{-6}`$, so
   frames, units, times and light time are consistent across all modules.
@@ -540,6 +660,10 @@ Progress, step by step with the lessons learned, is tracked in
 6. R. S. Park, W. M. Folkner, J. G. Williams, D. H. Boggs, *The JPL planetary and lunar ephemerides DE440 and DE441*, Astronomical Journal 161, 105 (2021).
 7. E. Bowell et al., *Application of photometric models to asteroids*, in *Asteroids II*, University of Arizona Press (1989), 524.
 8. D. Farnocchia, S. R. Chesley, M. Micheli, *Systematic ranging and late warning asteroid impacts*, Icarus (2015), doi:10.1016/j.icarus.2015.05.032.
+9. H. Haario, E. Saksman, J. Tamminen, *An adaptive Metropolis algorithm*, Bernoulli 7, 223 (2001).
+10. A. Gelman et al., *Bayesian Data Analysis*, 3rd ed., CRC Press (2013), ch. 11.
+11. C. J. F. ter Braak, *A Markov Chain Monte Carlo version of the genetic algorithm Differential Evolution*, Statistics and Computing 16, 239 (2006).
+12. J. A. Vrugt et al., *Accelerating Markov chain Monte Carlo simulation by differential evolution with self-adaptive randomized subspace sampling*, International Journal of Nonlinear Sciences and Numerical Simulation 10, 273 (2009).
 
 The full literature review of Step 0, with the works that define the novelty of
 this project, is in [studies/0_literature](studies/0_literature/README.md).

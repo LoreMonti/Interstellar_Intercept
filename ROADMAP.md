@@ -31,9 +31,14 @@ The theory lives in the [README](README.md); this file records what was done, st
 
 - [x] C2: systematic ranging on the $`(\rho, \dot\rho)`$ plane (operational baseline)
 
-*Lesson: ranging found two bugs in the Kepler solver that 400 000 random orbits had not, because it tries the orbits a random sample rarely contains: fast hyperbolas over a few days, and steps through perihelion. Vallado's logarithmic guess is asymptotic and on short times had the wrong sign; Laguerre's step overshot where $`F' = r`$ is small. Both are fixed (smaller of two guesses; a bracket with bisection). Two more traps were numerical, not physical: the normal matrix looked singular only because angles and angular rates differ by nine orders of magnitude (scaling by its diagonal fixed it), and on three nights the posterior was narrower than one grid cell, so one node took all the weight and coverage looked like 45 % until the grid was refined around the peak. Coverage is now 94 % and 93 % on two and three nights.*
+*Lesson: ranging found two bugs in the Kepler solver that 400 000 random orbits had not, because it tries the orbits a random sample rarely contains: fast hyperbolas over a few days, and steps through perihelion. Vallado's logarithmic guess is asymptotic and on short times had the wrong sign; Laguerre's step overshot where $`F' = r`$ is small. Both are fixed (smaller of two guesses; a bracket with bisection). Two more traps were numerical, not physical: the normal matrix looked singular only because angles and angular rates differ by nine orders of magnitude (scaling by its diagonal fixed it), and on three nights the posterior was narrower than one grid cell, so one node took all the weight and coverage looked like 45 % until the grid was refined around the peak. That was not the end: a later grid reached 92 % on three nights and still sat on a false ridge in about one arc in ten, because the true peak can fall between two coarse distances. Coverage alone did not reveal it; checking that the best node fits at least as well as the truth did. Full-orbit fits from every distance now find the peaks, none is missed in 300 arcs, and coverage is 94, 92 and 94 % on two, three and five nights.*
 
-- [ ] C3: MCMC (NUTS), the reference posterior
+- [x] C3a: adaptive Metropolis in ridge coordinates, with jumps between peaks
+
+*Lesson: in plain coordinates the chains did not move (split $`\hat R = 4.8`$); coordinates that straighten the ridge fixed it. A good $`\hat R`$ then proved nothing about the place: started from the false ridges of C2, the chains converged on them with $`\hat R = 1.007`$, and agreement with C2 is weak evidence when C2 provides the starts. Arcs with two real peaks needed jumps between chains, and a single chain left on a negligible peak was enough for $`\hat R = 182`$ with a correct median. It now converges on 295 arcs of 300.*
+
+- [ ] C3b: NUTS on a PyTorch propagator, started without ranging: the independent check of C3a
+- [ ] Benchmark: limit the gap between nights (object 81 has its first two 264 days apart)
 - [ ] N1: neural posterior estimation with a normalizing flow
 - [ ] N2: flow-matching posterior estimation
 - [ ] N3: NPE + importance sampling with the exact likelihood

@@ -9,6 +9,7 @@ from isointercept.simulate.discovery import (
     START,
     discover,
     first_nights,
+    linked_nights,
     sample_object,
 )
 
@@ -43,6 +44,25 @@ def test_arcs_are_cut_to_pairs_on_n_keep_nights():
         assert np.all(np.diff(mjd) > 0)
         assert np.allclose(np.diff(mjd)[0::2], 0.5 / 24)
         assert len(ra) == len(dec) == len(mjd)
+
+
+def test_linked_nights_stop_at_long_gaps():
+    """
+    A lone night 264 days before the others is dropped (it once
+    made a "two-night" arc of 264 days); an arc stops at a
+    200-day gap; a gap of exactly 15 days is still linked, 16
+    is not; lone nights only give no discovery.
+    """
+    def linked(*nights):
+        run = linked_nights(np.array(nights, dtype=float))
+        return None if run is None else run.tolist()
+
+    assert linked(0, 264, 267, 270) == [264, 267, 270]
+    assert linked(0, 3, 203, 206, 209) == [0, 3]
+    assert linked(0, 15) == [0, 15]
+    assert linked(0, 16) is None
+    assert linked(0, 100, 200) is None
+    assert linked() is None
 
 
 def test_faint_object_is_not_discovered():

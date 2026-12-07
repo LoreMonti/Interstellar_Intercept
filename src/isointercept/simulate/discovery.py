@@ -4,8 +4,10 @@ Simulated discoveries of interstellar objects by Rubin.
 An object is drawn from the prior population, given a time of
 perihelion and an absolute magnitude, and observed for one year
 with the LSST-like cadence of simulate.cadence. It counts as
-discovered if at least MIN_NIGHTS nights give a visible pair;
-the arc is then cut to the first N_KEEP nights, so that every
+discovered at the first run of at least MIN_NIGHTS nights with
+a visible pair, no two in a row more than MAX_GAP days apart:
+pairs months apart would not be linked to the same object. The
+arc ends with the run, or after N_KEEP nights, so that every
 method can later be given the first 2, 3, 5 or 10 nights of the
 same arc.
 
@@ -25,6 +27,7 @@ START      = 61000.0    # MJD of the first survey night (Nov 2025)
 N_NIGHTS   = 122        # nights tried: one every 3 days for a year
 N_KEEP     = 10         # observing nights kept after discovery
 MIN_NIGHTS = 2          # fewest nights for a discovery (4 points)
+MAX_GAP    = 15.0       # days: longest gap between linked nights
 H_MIN      = 15.0       # absolute magnitude range
 H_MAX      = 23.0
 TP_MARGIN  = 180.0      # days: perihelion up to this far outside
@@ -58,6 +61,25 @@ def sample_object(rng, mu):
 # --- Discovery ---
 
 
+def linked_nights(nights):
+    """
+    The first run of at least MIN_NIGHTS nights in which
+    consecutive nights are at most MAX_GAP days apart. Isolated
+    nights before it are dropped, and so is all that follows the
+    next longer gap.
+
+    nights : array (n,), night numbers in increasing order
+
+    Returns run: array, the nights of that run, or None if there
+    is none.
+    """
+    breaks = np.flatnonzero(np.diff(nights) > MAX_GAP) + 1
+    for run in np.split(nights, breaks):
+        if len(run) >= MIN_NIGHTS:
+            return run
+    return None
+
+
 def discover(rng, r_p, v_p, t_p, H, mu):
     """
     Observe one object for a year and keep the first N_KEEP
@@ -67,8 +89,8 @@ def discover(rng, r_p, v_p, t_p, H, mu):
     r_p, v_p, t_p, H : the object, as sample_object returns it
 
     Returns mjd, ra, dec: arrays (M,), times (MJD TDB) and noisy
-    angles (rad), or None if fewer than MIN_NIGHTS nights give
-    a visible pair.
+    angles (rad), or None if no MIN_NIGHTS nights with a visible
+    pair can be linked (linked_nights).
     """
     mjd, ra, dec = simulate_arc(rng, r_p, v_p, t_p, H, START,
                                 N_NIGHTS, mu)
@@ -76,12 +98,11 @@ def discover(rng, r_p, v_p, t_p, H, mu):
     # night number: visits fall near 4.7 h UT, so + 0.5 keeps
     # the two visits of a pair on the same night
     night  = np.floor(mjd - START + 0.5)
-    nights = np.unique(night)
-    if len(nights) < MIN_NIGHTS:
+    nights = linked_nights(np.unique(night))
+    if nights is None:
         return None
 
-    last = nights[min(N_KEEP, len(nights)) - 1]
-    keep = night <= last
+    keep = np.isin(night, nights[:N_KEEP])
 
     return mjd[keep], ra[keep], dec[keep]
 

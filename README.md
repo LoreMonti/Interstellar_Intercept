@@ -18,7 +18,7 @@ real discoveries of 1I/'Oumuamua, 2I/Borisov and 3I/ATLAS.
   Rubin's position to 39 m.
 - On two-night arcs, a least-squares orbit holds the truth inside its 95 %
   covariance ellipsoid in only 29 % of 100 simulated discoveries; systematic
-  ranging does so in 94 %.
+  ranging does so in 93 %.
 - From three nights on both are calibrated (90–95 %), with least squares 17 to
   24 times faster (0.2–0.3 s against 4–7 s per arc).
 - An MCMC sampler that evaluates the exact posterior gives the same median
@@ -204,10 +204,15 @@ Five hundred discoveries are simulated once and shared by every method
 (`studies/2_inference/make_benchmark.py`, seed 2026). For each object the
 prior gives the perihelion state; the time of perihelion is uniform over a
 year of survey, with a 180-day margin so that objects found before and after
-perihelion both occur. One year of the cadence above is run, an object counts
-as discovered once at least 2 nights hold a visible pair, and the first 10
-such nights are kept. To vary the arc length, `first_nights` cuts each arc to
-its first 2, 3, 5 or 10 nights. It took 1478 draws to get 500 discoveries:
+perihelion both occur. One year of the cadence above is run, and an object
+counts as discovered at the first run of at least 2 nights with a visible
+pair, no two in a row more than 15 days apart. The limit matters because an
+object can pass near the Sun in the sky and come back months later: two pairs
+that far apart would not be linked to the same object. The arc ends with the
+run, or after 10 nights. To vary the arc length, `first_nights` cuts each arc
+to its first 2, 3, 5 or 10 nights; an arc with fewer is used whole (of the
+first 100, 3 have fewer than 3 nights, 7 fewer than 5, 16 fewer than 10).
+It took 1478 draws to get 500 discoveries:
 most objects of the prior never become brighter than $`V = 24.5`$. The median
 arc has 20 observations and the median $`H`$ of the discovered objects is
 16.9, against $`H \in [15, 23]`$ drawn.
@@ -219,6 +224,7 @@ arc has 20 observations and the median $`H`$ of the discovered objects is
 | Survey length | 122 nights (1 year) | one full season of every sky region |
 | Nights kept | 10 | longer arcs no longer change the decision |
 | Discovery | 2 nights with a pair | an LSST-like tracklet linkage |
+| Longest gap between nights | 15 days | pairs further apart would not be linked |
 | $`H`$ | uniform, 15 to 23 | from Borisov-sized to small 'Oumuamua-like bodies |
 
 ### C1: Gauss initial orbit and least squares
@@ -408,8 +414,9 @@ ranging will be the independent check.
 
 ## Baselines
 
-C1 and C2 are the classical baselines and C3 (MCMC) the reference posterior. All methods see the same benchmark arcs, cut to the same number of
-nights, with the same noise model, and are judged by the same test: a
+C1 and C2 are the classical baselines and C3 (MCMC) the reference posterior.
+All methods see the same benchmark arcs, cut to the same number of nights, with
+the same noise model, and are judged by the same test: a
 method is calibrated if the truth falls inside its 95 % region in 95 % of the
 arcs. For C1 the region is the covariance ellipsoid,
 $`d^2 = \mathbf e^TP^{-1}\mathbf e \lt 12.59`$ (the 95 % point of $`\chi^2_6`$,
@@ -428,12 +435,12 @@ cut to its first 2, 3, 5 or 10 nights
 | Method | Nights | Failed or missed | Truth inside 95 % region | Median level | Time per arc |
 |---|---|---|---|---|---|
 | C1 | 2 | 7 | 29 % | d² = 244.5 | 0.32 s |
-| C1 | 3 | 0 | 90 % | d² = 5.9 | 0.24 s |
-| C1 | 5 | 0 | 95 % | d² = 5.4 | 0.28 s |
-| C1 | 10 | 0 | 94 % | d² = 4.9 | 0.29 s |
-| C2 | 2 | 0 | 94 % | 0.48 | 4.5 s |
-| C2 | 3 | 0 | 92 % | 0.51 | 4.1 s |
-| C2 | 5 | 0 | 94 % | 0.52 | 6.7 s |
+| C1 | 3 | 1 | 90 % | d² = 5.9 | 0.24 s |
+| C1 | 5 | 1 | 95 % | d² = 5.4 | 0.28 s |
+| C1 | 10 | 1 | 94 % | d² = 4.8 | 0.29 s |
+| C2 | 2 | 0 | 93 % | 0.49 | 4.5 s |
+| C2 | 3 | 0 | 92 % | 0.51 | 4.0 s |
+| C2 | 5 | 0 | 94 % | 0.49 | 6.7 s |
 
 "Missed" counts the C2 grids whose best node fits worse than the truth by more
 than 1 in $`Q`$.
@@ -443,12 +450,13 @@ arcs; with 100 arcs the binomial standard error is 2 %, so anything from
 about 91 % to 99 % is consistent with calibration. For C1 the median level is
 the median $`d^2`$, which for a calibrated Gaussian is 5.35 (the median of
 $`\chi^2_6`$); for C2 it is the median weight of the nodes that beat the
-truth, 0.5 if calibrated. The C1 coverage on two nights is over the 93 arcs
-whose fit converged.
+truth, 0.5 if calibrated. The C1 coverage is over the arcs whose
+fit converged. The one failure from three nights on is object 31, whose whole
+arc is two nights.
 
 On two nights C1 breaks down: 7 fits fail, and where they converge the
 covariance holds the truth in only 29 % of the arcs, with a median
-$`d^2`$ of 244 instead of 5.35. Ranging, on the same arcs, is calibrated (94 %).
+$`d^2`$ of 244 instead of 5.35. Ranging, on the same arcs, is calibrated (93 %).
 From three nights on the Gaussian approximation is adequate and C1 is
 calibrated within the noise, at 1/17 to 1/24 of the cost of C2.
 
@@ -456,9 +464,9 @@ C3 on the same arcs (`studies/2_inference/coverage_c3.py`):
 
 | Nights | Truth inside 95 % region | Median level | Shift from C2 (median, max) | Converged | Largest R-hat | Time per arc |
 |---|---|---|---|---|---|---|
-| 2 | 94 % | 0.56 | 0.004, 0.114 | 97 % | 1.359 | 39 s |
-| 3 | 93 % | 0.55 | 0.002, 0.014 | 98 % | 1.125 | 37 s |
-| 5 | 96 % | 0.51 | 0.002, 0.010 | 100 % | 1.008 | 45 s |
+| 2 | 94 % | 0.56 | 0.004, 0.016 | 98 % | 1.031 | 41 s |
+| 3 | 93 % | 0.55 | 0.002, 0.014 | 97 % | 1.115 | 40 s |
+| 5 | 96 % | 0.50 | 0.002, 0.010 | 100 % | 1.008 | 45 s |
 
 The shift is the difference between the C3 and C2 medians of $`\rho`$, in units
 of the C3 90 % interval. Converged means split $`\hat R \lt 1.01`$.
@@ -481,11 +489,9 @@ ridge in about one arc in ten. Coverage did not show it and neither did
 $`\hat R`$; comparing the best cost with that of the truth did.
 
 **Where the result is not perfect.** C3 does not converge on 5 arcs of 300.
-Four have $`\hat R`$ between 1.01 and 1.13 and agree with C2 to 1 % of the
-interval. The fifth, object 81 on two nights ($`\hat R = 1.36`$), is not a
-short arc: its first two visible nights are 264 days apart, because the
-benchmark sets no limit on the gap between nights (object 31 has a gap of about
-200 days). On two nights C2 was also compared with a dense brute-force grid on
+They have $`\hat R`$ between 1.01 and 1.12, and their median distance still
+agrees with C2 to 1 % of the interval.
+On two nights C2 was also compared with a dense brute-force grid on
 five arcs: the medians of $`\rho`$ agree to 1 %, the 5 % and 95 % quantiles to
 about 8 % of the interval width. C1 at three nights (90 %) is at the low edge
 of the acceptable range; the full 500 objects would settle it.
@@ -625,8 +631,9 @@ compares with a value known independently of the code.
   true state within 10 km from Gauss's guess; over 100 noisy arcs the mean
   $`d^2`$ is 6 and 95 % fall below 12.59 (residuals not divided by $`\sigma`$,
   or without $`\cos\delta`$, would move the mean far from 6).
-- **Discovery** (`test_discovery.py`): arcs cut to pairs on 10 nights; a faint
-  object is never discovered; `first_nights` keeps whole nights.
+- **Discovery** (`test_discovery.py`): arcs cut to pairs on 10 nights; nights
+  more than 15 days apart are not linked; a faint object is never discovered;
+  `first_nights` keeps whole nights.
 - **Ranging** (`test_ranging.py`): batched prediction against `observe`; the
   attributable-to-state map rebuilds the true state (a missing $`\cos\delta`$
   in $`\partial_\alpha\hat{\mathbf u}`$ moves the velocity by km/s);

@@ -134,7 +134,7 @@ def test_two_night_posterior_covers_the_truth():
     and the posterior must be wide (C1 gives one orbit here,
     ranging a range of distances).
     """
-    t0, rho, _, w, _, Q = ranging(MJD, RA_TRUE, DEC_TRUE, MU_SUN)
+    t0, rho, _, w, _, Q, _ = ranging(MJD, RA_TRUE, DEC_TRUE, MU_SUN)
 
     R, R_dot = (s[0] for s in observer_state(np.array([t0])))
     A_true, t_rho, t_rho_dot = attributable(truth_at(t0), R, R_dot)
@@ -150,3 +150,34 @@ def test_two_night_posterior_covers_the_truth():
 
     assert level < 0.95
     assert np.ptp(rho[w > 1e-3 * w.max()]) > 0.01 * AU
+
+
+def test_three_night_grid_finds_the_true_peak():
+    """
+    Benchmark object 27 on three nights (2.03 au). The peak is
+    far thinner than the coarse grid, and ranking the coarse
+    distances by their cost led to a false ridge at 0.35 au with
+    Q = 733. The best node must fit at least as well as the
+    truth, and the true distance must be in the bulk.
+    """
+    mjd = np.array([61000.07166666666, 61000.0925, 61003.05083333333,
+                    61003.07166666666, 61006.05083333333,
+                    61006.07166666666])
+    ra  = np.array([1.6397658731573643, 1.63966072164759,
+                    1.6226412927427343, 1.622503882693353,
+                    1.6016793560713656, 1.601518600566902])
+    dec = np.array([-1.1290873405307986, -1.1293093637636575,
+                    -1.1596638435213673, -1.1598734988477675,
+                    -1.1885327366340155, -1.1887286952574352])
+    X_true = np.array([6.3825288598250575e7, 2.4026956226682469e8,
+                       -2.263505456919266e8, -16.45973597722125,
+                       -12.869739088070229, -21.6056956148162])
+
+    t0, rho, _, w, _, Q, _ = ranging(mjd, ra, dec, MU_SUN)
+    R, R_dot = (s[0] for s in observer_state(np.array([t0])))
+    A, t_rho, t_rho_dot = attributable(X_true, R, R_dot)
+    res = residuals(A[None], np.array([t_rho]), np.array([t_rho_dot]),
+                    R, R_dot, t0, mjd, ra, dec, MU_SUN)
+
+    assert Q[w > 0].min() < np.sum(res**2)
+    assert 0.005 < w[rho < t_rho].sum() < 0.995

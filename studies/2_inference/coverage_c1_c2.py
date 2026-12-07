@@ -10,17 +10,21 @@ degrees of freedom), e the error of the fitted state. For C2 it
 is the set of highest-weight nodes holding 95 % of the weight;
 the truth is placed on the ranging plane, its attributable
 fitted like a node, and its level is the weight of the nodes
-that beat it.
+that beat it. A C2 grid has "missed" the arc if its best node
+fits worse than the truth by more than 1 in Q: then the grid
+has not found the peak, whatever the level says.
 
 Run from the repository root, after make_benchmark.py:
 
     python studies/2_inference/coverage_c1_c2.py
 
 Writes studies/2_inference/results/coverage_c1_c2.md. Takes
-about 40 minutes (C2 is 4-10 s per arc).
+about 10 minutes on 9 cores. The time per arc is measured
+before, one arc at a time, on the first N_TIMED objects.
 """
 
 import time
+from multiprocessing import Pool
 from pathlib import Path
 
 import numpy as np
@@ -39,6 +43,8 @@ from isointercept.simulate.discovery import first_nights
 MU_SUN    = 1.32712440018e11    # km^3/s^2
 DAY       = 86400.0             # s
 N_OBJECTS = 100                 # first objects of the benchmark
+N_TIMED   = 5                   # arcs timed one by one
+N_PROC    = 9                   # arcs run in parallel
 CHI2_95   = 12.592              # 95 % point of chi-square, 6 dof
 NIGHTS_C1 = [2, 3, 5, 10]
 NIGHTS_C2 = [2, 3, 5]
@@ -71,9 +77,10 @@ def c1_level(b, k, mjd, ra, dec):
 def c2_level(b, k, mjd, ra, dec):
     """
     Weight of the C2 nodes that beat the truth: below 0.95 when
-    the truth is inside the 95 % region.
+    the truth is inside the 95 % region. Second value: True if
+    the grid missed the peak.
     """
-    t0, rho, _, w, _, Q = ranging(mjd, ra, dec, MU_SUN)
+    t0, rho, _, w, _, Q, _ = ranging(mjd, ra, dec, MU_SUN)
 
     R, R_dot = (s[0] for s in observer_state(np.array([t0])))
     A, t_rho, t_rho_dot = attributable(true_state(b, k, t0), R, R_dot)
@@ -83,7 +90,8 @@ def c2_level(b, k, mjd, ra, dec):
 
     log_w_truth = -0.5 * Q_t[0] + np.log(t_rho)
     log_w_nodes = -0.5 * Q + np.log(rho)
-    return w[log_w_nodes > log_w_truth].sum()
+    missed      = Q[w > 0].min() > Q_t[0] + 1
+    return w[log_w_nodes > log_w_truth].sum(), missed
 
 
 def arc(b, k, n):
@@ -92,6 +100,15 @@ def arc(b, k, n):
     """
     m = b["obj"] == k
     return first_nights(b["mjd"][m], b["ra"][m], b["dec"][m], n)
+
+
+def c2_job(job):
+    """
+    c2_level for job = (object, nights), in a worker process.
+    """
+    k, n = job
+    b    = np.load(BENCHMARK)
+    return c2_level(b, k, *arc(b, k, n))
 
 
 def main():
@@ -109,16 +126,22 @@ def main():
 
     for n in NIGHTS_C2:
         start = time.time()
-        lv = np.array([c2_level(b, k, *arc(b, k, n))
-                       for k in range(N_OBJECTS)])
-        rows.append(("C2", n, 0, np.mean(lv < 0.95), np.median(lv),
-                     (time.time() - start) / N_OBJECTS))
+        for k in range(N_TIMED):
+            c2_job((k, n))
+        sec = (time.time() - start) / N_TIMED
+
+        with Pool(N_PROC) as pool:
+            out = pool.map(c2_job, [(k, n) for k in range(N_OBJECTS)],
+                           chunksize=1)
+        lv, missed = np.array(out).T
+        rows.append(("C2", n, int(missed.sum()), np.mean(lv < 0.95),
+                     np.median(lv), sec))
         print(rows[-1], flush=True)
 
     lines = [
         f"Coverage on the first {N_OBJECTS} benchmark objects.",
         "",
-        ("| Method | Nights | Failed | Inside 95 % | Median level "
+        ("| Method | Nights | Failed or missed | Inside 95 % | Median level "
          "| Time per arc |"),
         "|---|---|---|---|---|---|",
     ]

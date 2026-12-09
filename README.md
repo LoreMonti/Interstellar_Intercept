@@ -623,6 +623,7 @@ Run from the repository root:
 | `studies/2_inference/coverage_c1_c2.py` | coverage of C1 and C2 against arc length, writes `studies/2_inference/results/coverage_c1_c2.md` (about 10 minutes on 9 cores) |
 | `studies/2_inference/coverage_c3.py` | coverage and convergence of C3 and its agreement with C2, writes `studies/2_inference/results/coverage_c3.md` (about 70 minutes on 9 cores) |
 | `studies/2_inference/make_training.py` | simulates training arcs for the neural methods with another seed, writes `data/training.npz` (a million arcs: about 20 minutes on 9 cores, 0.7 GB; `--n` for fewer) |
+| `studies/2_inference/train_n1.py` | trains N1 on `data/training.npz`, keeps the best weights in `data/models/n1.pt` and a log (`--steps 2000` for a quick check) |
 | `studies/2_inference/compare_c3b.py` | C3b (NUTS) against C3a on 20 arcs of three and five nights, writes `studies/2_inference/results/compare_c3b.md` (about 20 minutes on 9 cores) |
 
 ```bash
@@ -677,7 +678,9 @@ Interstellar_Intercept/
 │   │   │   ├── posterior_torch.py # the C3 posterior in PyTorch, with gradient
 │   │   │   ├── nuts.py          # No-U-Turn Sampler on many chains at once
 │   │   │   └── mcmc_nuts.py     # NUTS from random starts, peaks by Laplace (C3b)
-│   │   └── neural/      # set encoders, NPE, flow matching, importance sampling
+│   │   └── neural/
+│   │       ├── features.py  # arcs to network inputs, orbits to targets
+│   │       └── npe.py       # DeepSets encoder + neural spline flow (N1)
 │   ├── transfer/        # Lambert solver, porkchop grids, learned surrogate
 │   ├── decision/        # feasibility probability, value of information, policies
 │   └── evaluation/      # calibration (SBC, TARP) and metrics
@@ -750,6 +753,12 @@ compares with a value known independently of the code.
   by `discover`, at the same times, with the same noiseless angles, and the
   noise has the size $`\sigma`$ on the sky; so the neural methods train on
   exactly the simulator of the benchmark.
+- **N1** (`test_npe.py`): the night cuts equal those of the classical methods;
+  orbit to targets and back is exact to a metre; inputs stay bounded on arcs
+  that sweep tens of degrees; the encoder ignores the order of the
+  observations and the padding; on a toy problem with a known Gaussian answer
+  the loss reaches its entropy within 0.1, so $`\log q`$ is a normalized
+  density in the units of $`\theta`$.
 - **Differentiable propagation** (`test_kepler_torch.py`): values equal the
   NumPy propagator on 20 000 orbits; the Jacobian of $`(\mathbf r, \mathbf v)`$
   matches finite differences on long arcs, one-hour arcs (Taylor branch of the

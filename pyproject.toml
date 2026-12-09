@@ -20,6 +20,7 @@ dependencies = [
     "astropy>=6.0",
     "jplephem>=2.21",   # DE440s ephemerides through astropy
     "torch>=2.2",
+    "zuko>=1.2",        # normalizing flows (neural spline flows) for N1
     "pyyaml>=6.0",
 ]
 

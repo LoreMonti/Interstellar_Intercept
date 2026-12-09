@@ -41,7 +41,9 @@ The theory lives in the [README](README.md); this file records what was done, st
 
 *Lesson: the worst arc of C3 ($`\hat R = 1.36`$) was a fault of the benchmark, not of the sampler. Object 81 had its first two nights 264 days apart, because it passed near the Sun in the sky in between; no survey would link them. The limit changed 15 arcs of 500, and the largest $`\hat R`$ on two nights fell to 1.03.*
 
-- [ ] C3b: NUTS on a PyTorch propagator, started without ranging: the independent check of C3a
+- [x] C3b: NUTS on a PyTorch propagator, started without ranging: the independent check of C3a
+
+*Lesson: the check worked where it mattered and failed where NUTS is weak. On three and five nights it reproduced C3a on all 20 objects tested, object 27 included. But it needed three fixes first: Stan's metric shrinkage towards $`10^{-3}I`$ swamped directions with variance $`10^{-6}`$ (trees 20 times deeper); on two nights the spread of $`\dot\rho`$ grows with $`\rho`$, a funnel cured by sampling $`\dot\rho/\rho`$; and on three nights half the starts fell into a second peak $`10^{-4}`$ to $`10^{-12}`$ as dense, where NUTS cannot leave, so the chains split by basin and $`\hat R`$ reached 618 until the peaks were weighed by their Laplace mass. On two nights it still does not mix along the long, slowly varying ridge (12 % of the weight on a plateau where C2 and C3a put 0.3 %): I first blamed two peaks, and the profile along $`\rho`$ showed one ridge. There C2 remains the check.*
 - [ ] N1: neural posterior estimation with a normalizing flow
 - [ ] N2: flow-matching posterior estimation
 - [ ] N3: NPE + importance sampling with the exact likelihood

@@ -9,7 +9,7 @@ discoveries never seen in training, and the whole pipeline is replayed on the
 real discoveries of 1I/'Oumuamua, 2I/Borisov and 3I/ATLAS.
 
 > Work in progress: Steps 0 (literature) and 1 (simulator) are done, and of
-> Step 2 the classical methods C1, C2 and a first version of C3. Results,
+> Step 2 the classical methods C1, C2 and C3 (two independent samplers). Results,
 > figures and key numbers will be added as each step is completed.
 
 **Key results so far**
@@ -23,7 +23,8 @@ real discoveries of 1I/'Oumuamua, 2I/Borisov and 3I/ATLAS.
   24 times faster (0.2–0.3 s against 4–7 s per arc).
 - An MCMC sampler that evaluates the exact posterior gives the same median
   distance as ranging, to 0.4 % of the 90 % interval on the typical arc; it
-  converges on 295 arcs out of 300.
+  converges on 295 arcs out of 300. A second sampler (NUTS) started without
+  ranging agrees with it to 4 % of the interval on three and five nights.
 
 ## Contents
 
@@ -367,9 +368,11 @@ the other methods:
 ```
 
 with the same prior as ranging ($`\ln\rho`$ is the Jacobian of sampling in
-$`\ln\rho`$). Two versions are planned, built independently so that each
-checks the other: an adaptive random-walk Metropolis (done), and NUTS on a
-differentiable propagator (to come).
+$`\ln\rho`$). Two versions are built, independently so that each checks the
+other: C3a, an adaptive random-walk Metropolis, the reference; and C3b, NUTS
+on a differentiable propagator, its check.
+
+#### C3a: adaptive Metropolis
 
 A random walk in $`\boldsymbol\theta`$ does not work: the posterior is the
 thin, curved ridge above, a step with one fixed covariance cannot follow it,
@@ -409,8 +412,64 @@ of its jumps. The density is evaluated exactly at every step, but a peak that
 ranging does not know is one the chains are unlikely to visit: with an earlier
 version of C2, which picked false ridges, C3 converged on them with
 $`\hat R = 1.007`$. Agreement between the two is therefore no proof that the
-peak is right; the cost check of C2 against the truth is. NUTS started without
-ranging will be the independent check.
+peak is right; the cost check of C2 against the truth is, and so is C3b.
+
+#### C3b: NUTS, started without ranging
+
+C3b shares only the density with C3a and C2: not the starts, not the
+coordinates, not the moves. Hamiltonian Monte Carlo [13] gives the point
+$`\mathbf x`$ a momentum $`\mathbf p`$ and follows
+$`H = -\ln p(\mathbf x) + \tfrac12 \mathbf p^T M^{-1}\mathbf p`$ with leapfrog
+steps, so one iteration can cross the posterior along its gradient; NUTS [13]
+doubles each trajectory until its ends start to come back (the U-turn) and
+draws the next point from it with probability $`e^{-H}`$ [14].
+
+The gradient needs a differentiable propagator. Differentiating the solver's
+iterations would follow its path, not the root; the implicit function theorem
+gives the derivative of the root $`\chi^*`$ of $`F(\chi, \mathbf x) = 0`$
+directly, and one Newton step from it with $`r`$ held fixed,
+
+```math
+\chi = \chi^* - \frac{F(\chi^*, \mathbf x)}{r(\chi^*)}, \qquad \frac{\partial\chi}{\partial\mathbf x} = -\frac{1}{r}\frac{\partial F}{\partial\mathbf x}, \qquad \frac{\partial F}{\partial\chi} = r,
+```
+
+leaves the value unchanged and gives PyTorch exactly that gradient; the rest
+of the propagation is ordinary autograd. Its values equal the NumPy ones to
+$`5\times10^{-12}`$ and its derivatives match finite differences to
+$`10^{-5}`$, also across perihelion.
+
+The chains move in $`\mathbf u = (\ln\rho,\ \dot\rho/\rho,\ \text{scaled } A)`$.
+On two nights the spread of $`\dot\rho`$ grows in proportion to $`\rho`$
+along the ridge (6 km/s at 2.8 au, 13 km/s at 6 au for object 0), a funnel
+that forced NUTS into tiny steps; $`\dot\rho/\rho`$, a rate like
+$`\dot\alpha`$ and $`\dot\delta`$, has about the same spread everywhere. The
+change adds $`\ln\rho`$ to the log density, which becomes
+$`-\tfrac12 Q + 2\ln\rho`$.
+
+Sixteen starts are drawn uniformly in $`\ln\rho`$ over the whole box, with
+random $`\dot\rho`$ and the attributable of a polynomial fit of the angles,
+and each descends to its nearest peak by Levenberg–Marquardt with the exact
+Jacobian. On three nights they often find a second, lower peak at another
+distance, and no Hamiltonian trajectory crosses the empty gap between two
+peaks: the chains would split by the size of each basin, not by the weight
+of each peak. Each peak is therefore weighed by its Laplace mass,
+
+```math
+m \propto p(\mathbf u^*)\,\sqrt{\det\Sigma}, \qquad \Sigma = (J^TJ)^{-1},
+```
+
+peaks with less than 1/1000 of the total are dropped, the chains are shared
+among the rest by mass (at least two each, for $`\hat R`$), and the samples
+are drawn from the peaks in proportion to $`m`$.
+
+| Choice | Value | Why |
+|---|---|---|
+| Chains | 16, in lockstep | one batched posterior call per leapfrog step |
+| Iterations | 500 warm-up, 1000 kept | NUTS samples are far less correlated than random-walk ones |
+| Warm-up | step size by dual averaging to 0.8 acceptance [13]; dense mass matrix per chain, in doubling windows | each chain adapts to its own peak |
+| Metric shrinkage | towards the chain's own diagonal | variances span twelve orders of magnitude; Stan's fixed $`10^{-3}I`$ swamped the narrow directions and made trees 20 times deeper |
+| Tree depth | at most 8 (256 steps) | longer trees did not converge on two nights either |
+| Peaks | Laplace mass, dropped below 1/1000 | NUTS cannot weigh peaks it cannot move between |
 
 ## Baselines
 
@@ -471,6 +530,26 @@ C3 on the same arcs (`studies/2_inference/coverage_c3.py`):
 The shift is the difference between the C3 and C2 medians of $`\rho`$, in units
 of the C3 90 % interval. Converged means split $`\hat R \lt 1.01`$.
 
+C3b against C3a on 20 objects (the first 15, and 27, 50, 53, 73 and 79, where
+C2 or C3a once had trouble; `studies/2_inference/compare_c3b.py`). Each cell is
+the difference of a quantile of $`\rho`$, C3b minus C3a, in units of the C3a
+90 % interval: median over the arcs, and the largest in size.
+
+| Nights | 5 % | 50 % | 95 % | C3b converged | Largest R-hat | Divergences | Time per arc, C3b | C3a |
+|---|---|---|---|---|---|---|---|---|
+| 3 | 0.003, +0.013 | 0.003, −0.012 | 0.006, −0.034 | 100 % | 1.003 | 6 | 122 s | 90 s |
+| 5 | 0.006, +0.017 | 0.002, −0.010 | 0.004, −0.040 | 100 % | 1.003 | 0 | 138 s | 110 s |
+
+Times are on one core, with the other eight busy.
+
+On two nights C3b is not a check, and is left out of the table. On objects
+0, 10 and 79 it gave $`\hat R`$ of 1.12, 1.70 and 2.24. The posterior there is
+not two peaks but one long ridge whose height changes slowly, and NUTS chains
+crawl along it: on object 10 C2 puts 0.3 % of the weight beyond 2 au, C3a
+about 0.2 %, C3b about 12 %; on object 79, 63 %, 65 % and 33 %. There C2, which
+integrates on a grid and needs no chains, is the check of C3a, and the two
+agree.
+
 ## Discussion and limitations
 
 **Where each method wins.** C2 is calibrated at every arc length tested and
@@ -501,11 +580,21 @@ and no non-gravitational acceleration ('Oumuamua had one); Gaussian noise of
 exactly known size, with no outliers, no timing errors and no star-catalogue
 biases; a single observatory. Real short arcs are harder on all counts.
 
+**Two samplers, one answer, with limits.** C3b, started without ranging,
+reproduces C3a on every three- and five-night arc tested, including object 27,
+where an earlier C2 had found a false peak. Two things limit that check. The
+weights of separate peaks come from the Laplace approximation, not from the
+chains, so where two peaks both matter C3b checks where they are, not how much
+each weighs. And on two nights NUTS does not mix along the long ridge at all
+(above), so there the only check of C3a is C2. Each C3b arc takes about two
+minutes on one core, except object 53 (16 to 21 minutes), whose chains run into
+the largest tree at every iteration.
+
 **What is not novel.** Gauss's method, least-squares orbit determination and
 systematic ranging are standard [1, 2, 8]. The changes here are a prior that
 admits hyperbolic orbits up to $`v_\infty = 200`$ km/s, and a grid that follows
-the ridge and its peaks. Adaptive Metropolis and differential-evolution jumps
-are standard too [9, 11]. The new part of the
+the ridge and its peaks. Adaptive Metropolis, differential-evolution jumps and
+NUTS are standard too [9, 11, 13]. The new part of the
 project is the comparison with neural inference and its use in a launch
 decision, still to come.
 
@@ -533,11 +622,13 @@ Run from the repository root:
 | `studies/2_inference/make_benchmark.py` | simulates the 500 discoveries, writes `data/benchmark.npz` (a few minutes) |
 | `studies/2_inference/coverage_c1_c2.py` | coverage of C1 and C2 against arc length, writes `studies/2_inference/results/coverage_c1_c2.md` (about 10 minutes on 9 cores) |
 | `studies/2_inference/coverage_c3.py` | coverage and convergence of C3 and its agreement with C2, writes `studies/2_inference/results/coverage_c3.md` (about 70 minutes on 9 cores) |
+| `studies/2_inference/compare_c3b.py` | C3b (NUTS) against C3a on 20 arcs of three and five nights, writes `studies/2_inference/results/compare_c3b.md` (about 20 minutes on 9 cores) |
 
 ```bash
 python studies/2_inference/make_benchmark.py
 python studies/2_inference/coverage_c1_c2.py
 python studies/2_inference/coverage_c3.py
+python studies/2_inference/compare_c3b.py
 ```
 
 As a library, a two-night arc of 1I/'Oumuamua and its ranging posterior:
@@ -564,7 +655,8 @@ print(f"distance: {np.sum(w * rho) / 1.495978707e8:.2f} au (weighted mean)")
 Interstellar_Intercept/
 ├── src/isointercept/
 │   ├── dynamics/
-│   │   └── kepler.py    # universal-variable propagation (Laguerre–Conway)
+│   │   ├── kepler.py    # universal-variable propagation (Laguerre–Conway)
+│   │   └── kepler_torch.py # the same in PyTorch, with implicit gradients
 │   ├── observers/
 │   │   └── ground.py    # Rubin site relative to the Sun, zenith
 │   ├── population/
@@ -578,7 +670,10 @@ Interstellar_Intercept/
 │   │   │   ├── gauss.py         # Gauss initial orbit, degree-8 polynomial
 │   │   │   ├── least_squares.py # differential correction and covariance (C1)
 │   │   │   ├── ranging.py       # systematic ranging on (rho, rho_dot) (C2)
-│   │   │   └── mcmc.py          # adaptive Metropolis in ridge coordinates (C3)
+│   │   │   ├── mcmc.py          # adaptive Metropolis in ridge coordinates (C3a)
+│   │   │   ├── posterior_torch.py # the C3 posterior in PyTorch, with gradient
+│   │   │   ├── nuts.py          # No-U-Turn Sampler on many chains at once
+│   │   │   └── mcmc_nuts.py     # NUTS from random starts, peaks by Laplace (C3b)
 │   │   └── neural/      # set encoders, NPE, flow matching, importance sampling
 │   ├── transfer/        # Lambert solver, porkchop grids, learned surrogate
 │   ├── decision/        # feasibility probability, value of information, policies
@@ -648,6 +743,16 @@ compares with a value known independently of the code.
   weights (a random walk alone would return 0.5 each); the log posterior equal
   to that of the ranging nodes; three nights of 'Oumuamua converged, around the
   truth and in agreement with ranging.
+- **Differentiable propagation** (`test_kepler_torch.py`): values equal the
+  NumPy propagator on 20 000 orbits; the Jacobian of $`(\mathbf r, \mathbf v)`$
+  matches finite differences on long arcs, one-hour arcs (Taylor branch of the
+  Stumpff functions) and through perihelion (a missing term of
+  $`\partial\chi/\partial\mathbf x`$ would give an error of order one).
+- **NUTS** (`test_nuts.py`): the torch posterior equals that of C3a plus the
+  Jacobian $`\ln\rho`$ of $`\dot\rho \to \dot\rho/\rho`$; its gradient
+  matches finite differences; NUTS recovers a correlated Gaussian with
+  variances over ten orders of magnitude to 0.05 $`\sigma`$ in the mean and
+  10 % in the variance, with no divergences.
 - **End to end** (`test_end_to_end.py`): a least-squares fit to noiseless
   simulated angles, started 1 % away, returns the true state to $`10^{-6}`$, so
   frames, units, times and light time are consistent across all modules.
@@ -671,6 +776,8 @@ Progress, step by step with the lessons learned, is tracked in
 10. A. Gelman et al., *Bayesian Data Analysis*, 3rd ed., CRC Press (2013), ch. 11.
 11. C. J. F. ter Braak, *A Markov Chain Monte Carlo version of the genetic algorithm Differential Evolution*, Statistics and Computing 16, 239 (2006).
 12. J. A. Vrugt et al., *Accelerating Markov chain Monte Carlo simulation by differential evolution with self-adaptive randomized subspace sampling*, International Journal of Nonlinear Sciences and Numerical Simulation 10, 273 (2009).
+13. M. D. Hoffman, A. Gelman, *The No-U-Turn Sampler: adaptively setting path lengths in Hamiltonian Monte Carlo*, Journal of Machine Learning Research 15, 1593 (2014).
+14. M. Betancourt, *A conceptual introduction to Hamiltonian Monte Carlo*, arXiv:1701.02434 (2017).
 
 The full literature review of Step 0, with the works that define the novelty of
 this project, is in [studies/0_literature](studies/0_literature/README.md).

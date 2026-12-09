@@ -622,6 +622,7 @@ Run from the repository root:
 | `studies/2_inference/make_benchmark.py` | simulates the 500 discoveries, writes `data/benchmark.npz` (a few minutes) |
 | `studies/2_inference/coverage_c1_c2.py` | coverage of C1 and C2 against arc length, writes `studies/2_inference/results/coverage_c1_c2.md` (about 10 minutes on 9 cores) |
 | `studies/2_inference/coverage_c3.py` | coverage and convergence of C3 and its agreement with C2, writes `studies/2_inference/results/coverage_c3.md` (about 70 minutes on 9 cores) |
+| `studies/2_inference/make_training.py` | simulates training arcs for the neural methods with another seed, writes `data/training.npz` (a million arcs: about 20 minutes on 9 cores, 0.7 GB; `--n` for fewer) |
 | `studies/2_inference/compare_c3b.py` | C3b (NUTS) against C3a on 20 arcs of three and five nights, writes `studies/2_inference/results/compare_c3b.md` (about 20 minutes on 9 cores) |
 
 ```bash
@@ -629,6 +630,7 @@ python studies/2_inference/make_benchmark.py
 python studies/2_inference/coverage_c1_c2.py
 python studies/2_inference/coverage_c3.py
 python studies/2_inference/compare_c3b.py
+python studies/2_inference/make_training.py
 ```
 
 As a library, a two-night arc of 1I/'Oumuamua and its ranging posterior:
@@ -664,7 +666,8 @@ Interstellar_Intercept/
 │   ├── simulate/
 │   │   ├── astrometry.py # light-time corrected ra, dec
 │   │   ├── cadence.py   # magnitude, visibility, LSST-like cadence, noise
-│   │   └── discovery.py # objects from the prior, discovery, arc cuts
+│   │   ├── discovery.py # objects from the prior, discovery, arc cuts
+│   │   └── batch.py     # the same discoveries, batched, for training sets
 │   ├── inference/
 │   │   ├── classical/
 │   │   │   ├── gauss.py         # Gauss initial orbit, degree-8 polynomial
@@ -743,6 +746,10 @@ compares with a value known independently of the code.
   weights (a random walk alone would return 0.5 each); the log posterior equal
   to that of the ranging nodes; three nights of 'Oumuamua converged, around the
   truth and in agreement with ranging.
+- **Batched simulation** (`test_batch.py`): the same objects are discovered as
+  by `discover`, at the same times, with the same noiseless angles, and the
+  noise has the size $`\sigma`$ on the sky; so the neural methods train on
+  exactly the simulator of the benchmark.
 - **Differentiable propagation** (`test_kepler_torch.py`): values equal the
   NumPy propagator on 20 000 orbits; the Jacobian of $`(\mathbf r, \mathbf v)`$
   matches finite differences on long arcs, one-hour arcs (Taylor branch of the

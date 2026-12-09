@@ -60,7 +60,12 @@ def apparent_magnitude(H, obj_r, obs_r):
     phi2  = np.exp(-A2 * np.tan(phi / 2)**B2)
     phase = (1 - G_SLOPE) * phi1 + G_SLOPE * phi2
 
-    return H + 5 * np.log10(r / AU * delta / AU) - 2.5 * np.log10(phase)
+    # near phi = 180 deg (the object between Sun and observer)
+    # the phase term underflows to 0 and V to +inf: correctly
+    # invisible, so the warning is silenced
+    with np.errstate(divide="ignore"):
+        return (H + 5 * np.log10(r / AU * delta / AU)
+                - 2.5 * np.log10(phase))
 
 
 # --- Visibility ---

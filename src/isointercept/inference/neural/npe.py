@@ -56,9 +56,10 @@ class TrainingArcs:
              the benchmark, with a slot entry)
     survey : simulate.batch.Survey, for the observer at each slot
     mu     : float, gravitational parameter (km^3/s^2)
+    curvature : bool, add the curvature fit to ctx (N1b)
     """
 
-    def __init__(self, data, survey, mu):
+    def __init__(self, data, survey, mu, curvature=False):
         K = len(data["H"])
         self.mask, (self.mjd, self.ra, self.dec, self.slot) = F.pad_arcs(
             data["obj"], K, data["mjd"], data["ra"], data["dec"],
@@ -68,6 +69,7 @@ class TrainingArcs:
         self.survey = survey
         self.mu     = mu
         self.K      = K
+        self.curvature = curvature
 
     def batch(self, idx, n):
         """
@@ -83,7 +85,8 @@ class TrainingArcs:
         obs_r = self.survey.obs_r[slot]
         obs_v = self.survey.obs_v[slot]
         x, ctx, t0, u0 = F.inputs(self.mjd[idx], self.ra[idx],
-                                  self.dec[idx], obs_r, obs_v, keep, mid)
+                                  self.dec[idx], obs_r, obs_v, keep, mid,
+                                  self.curvature)
 
         k   = np.arange(len(idx))
         R0  = obs_r[k, mid]
@@ -112,10 +115,10 @@ class Encoder(nn.Module):
     DeepSets: h = rho_net([mean over kept i of phi(x_i), ctx]).
     """
 
-    def __init__(self, width=128, out=128):
+    def __init__(self, width=128, out=128, ctx_dim=F.CTX_DIM):
         super().__init__()
         self.phi = mlp([F.OBS_DIM, width, width, width])
-        self.rho = mlp([width + F.CTX_DIM, 2 * width, 2 * width, out])
+        self.rho = mlp([width + ctx_dim, 2 * width, 2 * width, out])
 
     def forward(self, x, mask, ctx):
         e = self.phi(x) * mask[..., None]
@@ -129,12 +132,15 @@ class NPE(nn.Module):
     on standardized theta.
 
     theta_mean, theta_std : arrays (6,), from the training targets
+    curvature : bool, the arcs carry the curvature fit (N1b)
     """
 
     def __init__(self, theta_mean, theta_std, width=128, embed=128,
-                 transforms=8, hidden=(256, 256)):
+                 transforms=8, hidden=(256, 256), curvature=False):
         super().__init__()
-        self.encoder = Encoder(width, embed)
+        self.curvature = curvature
+        ctx_dim = F.CTX_DIM + (F.CURV_DIM if curvature else 0)
+        self.encoder = Encoder(width, embed, ctx_dim)
         self.flow = zuko.flows.NSF(THETA_DIM, context=embed,
                                    transforms=transforms,
                                    hidden_features=hidden)

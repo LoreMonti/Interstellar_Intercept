@@ -130,3 +130,23 @@ def test_flow_learns_a_known_density():
         nll = -model.log_prob(th, x, mask, ctx).mean().item()
     entropy = 0.5 * 6 * np.log(2 * np.pi * np.e) + np.log(s).sum()
     assert abs(nll - entropy) < 0.1
+
+
+def test_curvature_fit_recovers_a_parabola():
+    """
+    On points lying exactly on a + b t + c t^2, the fit returns c,
+    and its error matches the spread of c over noisy copies: a
+    wrong factor in either would mislead N1b about the distance.
+    """
+    rng = np.random.default_rng(4)
+    dt  = np.tile(np.array([-0.4, -0.398, 0.0, 0.002, 0.4, 0.402]), (1, 1))
+    w   = np.ones_like(dt)
+    c   = 300 * F.ARCSEC
+    p   = 0.01 + 0.002 * dt + c * dt**2
+    out = F.curvature(dt, p, p, w)
+    assert np.isclose(np.sinh(out[0, 0]), 300, rtol=1e-6)
+
+    noisy = p + F.SIGMA * rng.normal(size=(4000, dt.shape[1]))
+    fits  = np.sinh(F.curvature(np.repeat(dt, 4000, 0), noisy, noisy,
+                                np.ones_like(noisy))[:, 0])
+    assert np.isclose(fits.std(), 10**out[0, 2], rtol=0.05)

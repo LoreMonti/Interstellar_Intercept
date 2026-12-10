@@ -11,6 +11,11 @@ Run from the repository root, after make_training.py:
 
     python studies/2_inference/train_n1.py                 # full run
     python studies/2_inference/train_n1.py --steps 2000    # a smoke test
+    python studies/2_inference/train_n1.py --curvature     # N1b
+
+--curvature trains N1b, which also sees the least-squares
+curvature of the arc and its error (inference.neural.features),
+and writes data/models/n1b.pt unless --out says otherwise.
 
 Writes data/models/n1.pt (the best weights and the settings) and
 data/models/n1_log.csv (step, training loss, validation loss,
@@ -38,7 +43,10 @@ SEED    = 3
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--data", default="data/training.npz")
-    p.add_argument("--out", default="data/models/n1.pt")
+    p.add_argument("--out", default=None,
+                   help="default data/models/n1.pt, or n1b.pt")
+    p.add_argument("--curvature", action="store_true",
+                   help="N1b: add the curvature fit to the inputs")
     p.add_argument("--steps", type=int, default=200_000)
     p.add_argument("--batch", type=int, default=512)
     p.add_argument("--lr", type=float, default=1e-3)
@@ -46,11 +54,13 @@ def main():
                    help="steps between validations")
     p.add_argument("--device", default="cpu")
     a = p.parse_args()
+    if a.out is None:
+        a.out = "data/models/n1b.pt" if a.curvature else "data/models/n1.pt"
 
     rng = np.random.default_rng(SEED)
     torch.manual_seed(SEED)
 
-    arcs  = TrainingArcs(np.load(a.data), Survey(), MU_SUN)
+    arcs  = TrainingArcs(np.load(a.data), Survey(), MU_SUN, a.curvature)
     order = rng.permutation(arcs.K)
     n_val = int(VALID * arcs.K)
     val, train = order[:n_val], order[n_val:]
@@ -59,7 +69,8 @@ def main():
     # target mean and spread, over random cuts of training arcs
     pick = rng.choice(train, size=min(N_STATS, len(train)), replace=False)
     theta = arcs.batch(pick, rng.choice(NIGHTS, size=len(pick)))[3]
-    model = NPE(theta.mean(0).numpy(), theta.std(0).numpy()).to(a.device)
+    model = NPE(theta.mean(0).numpy(), theta.std(0).numpy(),
+                curvature=a.curvature).to(a.device)
 
     opt   = torch.optim.AdamW(model.parameters(), lr=a.lr, weight_decay=1e-5)
     sched = torch.optim.lr_scheduler.OneCycleLR(opt, a.lr, total_steps=a.steps,
@@ -112,6 +123,7 @@ def main():
                 torch.save({"state": model.state_dict(),
                             "mean": model.mean.cpu().numpy(),
                             "std": model.std.cpu().numpy(),
+                            "curvature": a.curvature,
                             "step": step, "valid": v}, out)
             print(f"step {step}: train {row[1]:.3f}, valid {v:.3f}, "
                   f"lr {row[3]:.1e}, {row[4]:.0f} s{mark}", flush=True)

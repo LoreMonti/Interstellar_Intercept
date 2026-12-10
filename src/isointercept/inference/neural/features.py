@@ -30,6 +30,21 @@ month gives the same numbers:
         u0                           line of sight at t0
         R0, R0_dot                   observer at t0 (au, 30 km/s)
         number of observations / MAX_OBS
+    with curvature=True (N1b), per arc CURV_DIM = 4 more:
+        c_x, c_y                     t^2 coefficients of a
+                                     weighted parabola fitted in
+                                     time to x, y (asinh of
+                                     arcsec per (10 days)^2)
+        sigma_cx, sigma_cy           their standard errors under
+                                     the astrometric noise
+                                     (log10 of the same unit,
+                                     clipped to [-3, 6])
+    The curvature is what fixes rho on arcs of three nights or
+    more, but it is about one part in 10^4 of the arc: a mean of
+    per-observation features recovers it poorly (N1 came out 6 to
+    26 times wider than the exact posterior), so N1b is given the
+    least-squares fit, and its error so that it knows how far to
+    trust it (on two nights it is barely constrained).
 
 Targets. theta = (log(rho / au), asinh(w / 10), xi0, eta0,
 asinh(alpha_dot cos delta / 0.5), asinh(delta_dot / 0.5)) at
@@ -55,6 +70,8 @@ ARCSEC  = DEG / 3600
 MAX_OBS = 20                # 10 nights, a pair each
 OBS_DIM = 8
 CTX_DIM = 10
+CURV_DIM = 4                # extra per-arc inputs of N1b
+SIGMA   = 0.1 * ARCSEC      # astrometric noise per coordinate
 
 
 # --- Arcs as padded arrays ---
@@ -133,7 +150,31 @@ def gnomonic(s, u0, east, north):
 # --- Inputs ---
 
 
-def inputs(mjd, ra, dec, obs_r, obs_v, keep, mid):
+def curvature(dt, px, py, w):
+    """
+    Weighted least-squares parabola a + b t + c t^2 fitted to px
+    and py (rad) against dt (10 days), over the points with w = 1.
+
+    Returns (K, CURV_DIM): asinh(c_x), asinh(c_y) in arcsec per
+    (10 days)^2, and log10 of their standard errors under noise
+    SIGMA, clipped to [-3, 6].
+    """
+    tm = (w * dt).sum(axis=1, keepdims=True) / w.sum(axis=1, keepdims=True)
+    t  = dt - tm
+    A  = np.stack([np.ones_like(t), t, t**2], axis=-1) * w[..., None]
+    N  = np.einsum("kij,kil->kjl", A, A)
+    # a tiny ridge keeps two-night arcs (two clusters of times)
+    # invertible; their curvature error then comes out huge
+    Ninv = np.linalg.inv(N + 1e-12 * np.eye(3))
+    c = [np.einsum("kjl,kl->kj", Ninv, np.einsum("kij,ki->kj", A, p))[:, 2]
+         for p in (px, py)]
+    sig = SIGMA * np.sqrt(Ninv[:, 2, 2])
+    lsig = np.clip(np.log10(sig / ARCSEC), -3, 6)
+    return np.column_stack([np.arcsinh(c[0] / ARCSEC),
+                            np.arcsinh(c[1] / ARCSEC), lsig, lsig])
+
+
+def inputs(mjd, ra, dec, obs_r, obs_v, keep, mid, curvature_fit=False):
     """
     Network inputs of K arcs cut by keep, with t0 at index mid.
 
@@ -143,7 +184,8 @@ def inputs(mjd, ra, dec, obs_r, obs_v, keep, mid):
     mid          : int array (K,), index of the middle one
 
     Returns x, ctx, t0, u0: per-observation inputs (K, MAX_OBS,
-    OBS_DIM), zero where not kept; per-arc inputs (K, CTX_DIM);
+    OBS_DIM), zero where not kept; per-arc inputs (K, CTX_DIM,
+    or CTX_DIM + CURV_DIM with curvature_fit);
     and the epoch (K,) and line of sight (K, 3) they refer to.
     """
     k   = np.arange(len(mid))
@@ -178,6 +220,8 @@ def inputs(mjd, ra, dec, obs_r, obs_v, keep, mid):
 
     ctx = np.concatenate([u0, R0 / AU, Rd0 / 30.0,
                           (keep.sum(axis=1) / MAX_OBS)[:, None]], axis=1)
+    if curvature_fit:
+        ctx = np.concatenate([ctx, curvature(dt, px, py, w)], axis=1)
     return x, ctx, t0, u0
 
 

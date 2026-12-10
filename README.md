@@ -9,8 +9,9 @@ discoveries never seen in training, and the whole pipeline is replayed on the
 real discoveries of 1I/'Oumuamua, 2I/Borisov and 3I/ATLAS.
 
 > Work in progress: Steps 0 (literature) and 1 (simulator) are done, and of
-> Step 2 the classical methods C1, C2 and C3 (two independent samplers). Results,
-> figures and key numbers will be added as each step is completed.
+> Step 2 the classical methods C1, C2 and C3 (two independent samplers) and the
+> first neural method, N1. Results, figures and key numbers will be added as
+> each step is completed.
 
 **Key results so far**
 
@@ -25,6 +26,10 @@ real discoveries of 1I/'Oumuamua, 2I/Borisov and 3I/ATLAS.
   distance as ranging, to 0.4 % of the 90 % interval on the typical arc; it
   converges on 295 arcs out of 300. A second sampler (NUTS) started without
   ranging agrees with it to 4 % of the interval on three and five nights.
+- A neural posterior trained on a million simulated arcs is calibrated
+  (92–96 % inside its 95 % region) and 300 times faster than MCMC
+  (0.13 s per arc), but on five nights its distance interval is 22 times
+  wider than the exact one; diagnostic runs place the loss in the encoder.
 
 ## Contents
 
@@ -471,6 +476,74 @@ are drawn from the peaks in proportion to $`m`$.
 | Tree depth | at most 8 (256 steps) | longer trees did not converge on two nights either |
 | Peaks | Laplace mass, dropped below 1/1000 | NUTS cannot weigh peaks it cannot move between |
 
+### N1: neural posterior estimation
+
+C2 and C3 take seconds to a minute per arc; Step 3 needs the posterior of
+thousands of simulated futures. Neural posterior estimation [15] moves that
+cost into training: a network $`q(\theta \mid x)`$ is fitted once on simulated
+pairs (orbit, arc) by minimizing
+
+```math
+\mathcal L = -\,\mathbb E_{(\theta, x) \sim p(\theta)\,p(x \mid \theta)}
+\big[\log q(\theta \mid x)\big],
+```
+
+whose minimum over all densities is the true posterior $`p(\theta \mid x)`$,
+and a new arc then costs one pass of the network. The pairs come from the
+simulator of the benchmark with another seed (`make_training.py`: a million
+arcs from about 3.1 million prior draws), so the network is trained on the
+prior and the noise model it is tested on, and never on benchmark objects.
+
+**Inputs.** An arc is a set of 4 to 20 observations, and the network must not
+depend on their order or number. A DeepSets encoder [16] applies the same
+network $`\phi`$ to every observation, averages, and maps the average and the
+per-arc inputs to a summary $`h`$:
+
+```math
+h = \rho_{\text{net}}\Big(\tfrac{1}{n}\textstyle\sum_i \phi(o_i),\ c\Big).
+```
+
+Each observation $`o_i`$ is measured from the middle one, so that the same
+motion in another part of the sky gives the same numbers: its time, its
+orthographic position about the middle line of sight (bounded, since ten
+nights can sweep tens of degrees), its residual from a straight line fitted in
+time (in arcsec, folded by $`\mathrm{asinh}`$: this is where the
+curvature, and so the distance, shows), and the observer's displacement. The
+per-arc inputs $`c`$ are the middle line of sight, the observer's position and
+velocity, and the number of observations.
+
+**Targets.** $`\theta`$ is the geometric state at the epoch of the middle
+observation, seen from Rubin: $`\ln\rho`$, $`\mathrm{asinh}`$ of
+$`\dot\rho/\rho`$ (as in C3b), the direction as an offset from the middle
+observation, and the two angular rates. The heavy tails of $`\dot\rho/\rho`$
+and of the rates are folded by $`\mathrm{asinh}`$, and $`\theta`$ is
+standardized.
+
+**Density.** $`q(\theta \mid h)`$ is a neural spline flow [17] (8
+rational-quadratic coupling transforms, from the `zuko` library): flexible
+enough for the curved, two-peaked posteriors of two nights.
+
+| Choice | Value | Why |
+|---|---|---|
+| Arc length | 2 to 10 nights, drawn per arc at each step | one network for every arc length |
+| Encoder | $`\phi`$: 3 layers of 128; $`\rho_{\text{net}}`$: 3 layers of 256 to a 128-d $`h`$ | permutation invariant, any number of observations |
+| Flow | 8 spline transforms, hidden (256, 256) | 1.25 million weights in all |
+| Training | 200 000 steps of 512 arcs, AdamW, one-cycle learning rate to $`10^{-3}`$ | about 100 passes, each with new cuts; 1.5 hours on the CPU (the Apple GPU was no faster: the batches are built in NumPy) |
+| Validation | 2 % of the arcs, with a fixed cut each; the best checkpoint is kept | no early stopping: the loss was still falling at the end |
+
+**N1b: the curvature, given.** On three nights or more the distance is fixed
+by the curvature of the arc, a part in $`10^4`$ of its length. N1b also
+receives a weighted least-squares parabola $`x(t) = a + b\,t + c\,t^2`$ fitted
+to each sky coordinate, as $`c_x, c_y`$ and their standard errors under the
+astrometric noise, so that it knows how far to trust them (on two nights the
+curvature is barely constrained). Everything else is unchanged.
+
+![N1b training](studies/2_inference/figures/n1b_training.png)
+
+*N1b training and validation loss (top) and learning rate (bottom). The two
+losses stay together: no overfitting. The loss can go below zero because
+$`q`$ is a density.*
+
 ## Baselines
 
 C1 and C2 are the classical baselines and C3 (MCMC) the reference posterior.
@@ -483,7 +556,11 @@ with $`\mathbf e`$ the error of the fitted state); for C2 it is the set of
 highest-weight nodes holding 95 % of the weight, and the truth is placed on
 the grid by fitting its attributable like any node; for C3 it is the
 highest-density region in all six coordinates, and the level of the truth is
-the fraction of samples with a higher density.
+the fraction of samples with a higher density. N1 is judged in the same way,
+with $`q`$ in place of the posterior density, on all 500 benchmark objects.
+Since calibration alone is passed by any density that is too wide (the prior
+itself is calibrated), N1 is also compared arc by arc with C2: the width of
+its 90 % interval of $`\rho`$, over that of C2.
 
 ## Results
 
@@ -550,6 +627,51 @@ about 0.2 %, C3b about 12 %; on object 79, 63 %, 65 % and 33 %. There C2, which
 integrates on a grid and needs no chains, is the check of C3a, and the two
 agree.
 
+N1 and N1b on all 500 benchmark objects
+(`studies/2_inference/coverage_n1.py`; time per arc on one core, for 4000
+samples):
+
+| Model | Nights | Truth inside 95 % region | Median level | Width of the 90 % interval of $`\rho`$, over C2 (10, 50, 90 %) | Time per arc |
+|---|---|---|---|---|---|
+| N1 | 2 | 96.0 % | 0.42 | 0.42, 0.64, 1.95 | 0.13 s |
+| N1 | 3 | 93.8 % | 0.48 | 2.4, 6.0, 47 | 0.13 s |
+| N1 | 5 | 93.4 % | 0.49 | 9.4, 26, 183 | 0.13 s |
+| N1 | 10 | 95.2 % | 0.51 | – | 0.13 s |
+| N1b | 2 | 94.4 % | 0.50 | 0.40, 0.59, 1.53 | 0.13 s |
+| N1b | 3 | 93.8 % | 0.48 | 1.9, 4.7, 53 | 0.13 s |
+| N1b | 5 | 93.6 % | 0.53 | 7.9, 22, 172 | 0.13 s |
+| N1b | 10 | 92.2 % | 0.51 | – | 0.13 s |
+
+With 500 arcs the standard error of the coverage is 1 %. The width ratio is
+over the first 100 objects, where C2 was run. Both networks are calibrated
+at every arc length and 300 times faster than C3, but from three nights on
+they are much wider than the exact posterior: on five nights N1b knows the
+distance to about 4 %, C2 to 0.16 %. On two nights they are narrower than C2
+on most arcs, where the posterior is a long ridge, and the C2 median falls
+inside their 90 % interval on only 61–64 % of the arcs: they are calibrated on
+average, but not arc by arc.
+
+Where the information is lost was found with short diagnostic runs (15 000
+steps on the training set, $`\ln\rho`$ on held-out arcs of five nights;
+scratch experiments, not kept as scripts):
+
+| Test | 90 % width of $`\ln\rho`$ | Calibrated | What it shows |
+|---|---|---|---|
+| Exact posterior (C2) | 0.0016 | yes | the information is in the arcs |
+| DeepSets encoder (as N1) | 0.19 | yes | the reference for the rows below |
+| Oracle: the true $`\ln\rho`$ with noise 0.002 as an extra input | 0.0071 | yes | the flow can represent narrow posteriors |
+| Attention encoder (3 transformer layers) | 0.12 | yes | a stronger encoder helps little |
+| Time-ordered observations into a plain MLP | 0.13 | yes | so does dropping the symmetry |
+| A second flow inside N1b's own interval | as N1b | yes | no extra resolution to gain |
+
+The loss is not in the density estimator but in the summary: no encoder
+tried turns the observations into the distance as precisely as a fit does,
+and none narrows from five to ten nights. A least-squares orbit (C1) gives
+$`\ln\rho`$ to 0.0004 on five nights, with an honest error, and a network
+given that estimate as input came out 15 times narrower than its control in
+a short run (trained on only 12 000 arcs, so both overfitted and the run is
+indicative only).
+
 ## Discussion and limitations
 
 **Where each method wins.** C2 is calibrated at every arc length tested and
@@ -558,6 +680,17 @@ decision is most urgent. C1 is 14 to 24 times faster and as good from three
 nights on, so in practice it takes over once the arc reaches three nights.
 Neither is fast enough to run inside a decision loop over thousands of
 simulated futures, which is the motivation for the neural methods to come.
+
+**What the networks do and do not learn.** N1 and N1b are calibrated and
+300 times faster than MCMC, which is what Step 3 needs, but they use only
+part of the information in arcs of three nights or more: their intervals of
+$`\rho`$ are 5 to 22 times wider than the exact ones. The tests above place
+the loss in the encoder, not in the flow. A larger network or a
+transformer recovered little of it; a classical fit recovers it all. That is
+the motivation for N3, which reweights the network's samples with the exact
+likelihood: a proposal that is too wide but calibrated is what importance
+sampling needs. Calibration alone would have hidden all of this: the prior
+itself is calibrated, so the networks were also compared arc by arc with C2.
 
 **What mattered most.** Not the method but the numerics under it: two
 convergence failures of the Kepler solver, a normal matrix with entries over
@@ -623,7 +756,9 @@ Run from the repository root:
 | `studies/2_inference/coverage_c1_c2.py` | coverage of C1 and C2 against arc length, writes `studies/2_inference/results/coverage_c1_c2.md` (about 10 minutes on 9 cores) |
 | `studies/2_inference/coverage_c3.py` | coverage and convergence of C3 and its agreement with C2, writes `studies/2_inference/results/coverage_c3.md` (about 70 minutes on 9 cores) |
 | `studies/2_inference/make_training.py` | simulates training arcs for the neural methods with another seed, writes `data/training.npz` (a million arcs: about 20 minutes on 9 cores, 0.7 GB; `--n` for fewer) |
-| `studies/2_inference/train_n1.py` | trains N1 on `data/training.npz`, keeps the best weights in `data/models/n1.pt` and a log (`--steps 2000` for a quick check) |
+| `studies/2_inference/train_n1.py` | trains N1 on `data/training.npz`, keeps the best weights in `data/models/n1.pt` and a log (`--curvature` for N1b, in `n1b.pt`; `--steps 2000` for a quick check); about 1.5 hours |
+| `studies/2_inference/plot_n1_training.py` | training and validation loss against step, with the learning rate, writes `studies/2_inference/figures/n1_training.png` (`--log`, `--out` for N1b) |
+| `studies/2_inference/coverage_n1.py` | calibration of N1 on the 500 benchmark objects and its width against C2, writes `studies/2_inference/results/coverage_n1.md` (`--model data/models/n1b.pt` for N1b); 15 minutes the first time, then a few (the C2 quantiles are kept in `data/`) |
 | `studies/2_inference/compare_c3b.py` | C3b (NUTS) against C3a on 20 arcs of three and five nights, writes `studies/2_inference/results/compare_c3b.md` (about 20 minutes on 9 cores) |
 
 ```bash
@@ -632,6 +767,10 @@ python studies/2_inference/coverage_c1_c2.py
 python studies/2_inference/coverage_c3.py
 python studies/2_inference/compare_c3b.py
 python studies/2_inference/make_training.py
+python studies/2_inference/train_n1.py
+python studies/2_inference/train_n1.py --curvature
+python studies/2_inference/plot_n1_training.py
+python studies/2_inference/coverage_n1.py --model data/models/n1b.pt
 ```
 
 As a library, a two-night arc of 1I/'Oumuamua and its ranging posterior:
@@ -758,7 +897,10 @@ compares with a value known independently of the code.
   that sweep tens of degrees; the encoder ignores the order of the
   observations and the padding; on a toy problem with a known Gaussian answer
   the loss reaches its entropy within 0.1, so $`\log q`$ is a normalized
-  density in the units of $`\theta`$.
+  density in the units of $`\theta`$; the curvature fit of N1b returns the
+  coefficient of an exact parabola, and its error matches the spread over
+  4000 noisy copies to 5 %, so N1b is told neither a wrong curvature nor a
+  wrong confidence in it.
 - **Differentiable propagation** (`test_kepler_torch.py`): values equal the
   NumPy propagator on 20 000 orbits; the Jacobian of $`(\mathbf r, \mathbf v)`$
   matches finite differences on long arcs, one-hour arcs (Taylor branch of the
@@ -794,6 +936,9 @@ Progress, step by step with the lessons learned, is tracked in
 12. J. A. Vrugt et al., *Accelerating Markov chain Monte Carlo simulation by differential evolution with self-adaptive randomized subspace sampling*, International Journal of Nonlinear Sciences and Numerical Simulation 10, 273 (2009).
 13. M. D. Hoffman, A. Gelman, *The No-U-Turn Sampler: adaptively setting path lengths in Hamiltonian Monte Carlo*, Journal of Machine Learning Research 15, 1593 (2014).
 14. M. Betancourt, *A conceptual introduction to Hamiltonian Monte Carlo*, arXiv:1701.02434 (2017).
+15. G. Papamakarios, I. Murray, *Fast ε-free inference of simulation models with Bayesian conditional density estimation*, Advances in Neural Information Processing Systems 29 (2016).
+16. M. Zaheer et al., *Deep Sets*, Advances in Neural Information Processing Systems 30 (2017).
+17. C. Durkan, A. Bekasov, I. Murray, G. Papamakarios, *Neural spline flows*, Advances in Neural Information Processing Systems 32 (2019).
 
 The full literature review of Step 0, with the works that define the novelty of
 this project, is in [studies/0_literature](studies/0_literature/README.md).

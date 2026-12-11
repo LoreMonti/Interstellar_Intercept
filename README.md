@@ -10,7 +10,7 @@ real discoveries of 1I/'Oumuamua, 2I/Borisov and 3I/ATLAS.
 
 > Work in progress: Steps 0 (literature) and 1 (simulator) are done, and of
 > Step 2 the classical methods C1, C2 and C3 (two independent samplers) and the
-> first neural method, N1. Results, figures and key numbers will be added as
+> neural methods N1, N1b, N2 and N2b. Results, figures and key numbers will be added as
 > each step is completed.
 
 **Key results so far**
@@ -30,6 +30,10 @@ real discoveries of 1I/'Oumuamua, 2I/Borisov and 3I/ATLAS.
   (92–96 % inside its 95 % region) and 300 times faster than MCMC
   (0.13 s per arc), but on five nights its distance interval is 22 times
   wider than the exact one; diagnostic runs place the loss in the encoder.
+- Given the Laplace estimate of the distance as an input and asked only for
+  the correction to it (N2b), the network matches the exact posterior: its
+  distance interval is 1.00 and 1.12 times as wide on three and five nights,
+  with 93–95 % coverage, still at 0.13 s per arc.
 
 ## Contents
 
@@ -566,6 +570,55 @@ with the same schedule.
 *N2 training and validation loss (top) and learning rate (bottom). The best
 validation loss is −20.04, against −19.29 for N1b.*
 
+**N2b: the network refines a closed-form distance.** The diagnostics below
+showed that no encoder turns raw angles into the distance as precisely as a
+fit. N2b gives N2 the classical closed form of Laplace's method [20] as an
+extra input and lets the flow model only the correction to it. With
+$`\mathbf r=\mathbf R+\rho\,\mathbf u`$, two time derivatives and
+$`\ddot{\mathbf r}=-\mu\mathbf r/r^3`$ give
+
+```math
+\rho\,\ddot{\mathbf u}+2\dot\rho\,\dot{\mathbf u}+\ddot\rho\,\mathbf u
+= -\ddot{\mathbf R}-\mu\frac{\mathbf R+\rho\mathbf u}{r^3} .
+```
+
+Dotting with $`\mathbf u\times\dot{\mathbf u}`$ removes the unknown
+$`\dot\rho`$ and $`\ddot\rho`$:
+
+```math
+\rho_L=-\frac{(\mathbf u\times\dot{\mathbf u})\cdot
+\left(\ddot{\mathbf R}+\mu\mathbf R/r^3\right)}
+{(\mathbf u\times\dot{\mathbf u})\cdot\ddot{\mathbf u}} ,
+```
+
+solved for $`r=|\mathbf R+\rho_L\mathbf u|`$ by three fixed-point steps.
+$`\mathbf u`$, $`\dot{\mathbf u}`$, $`\ddot{\mathbf u}`$ come from a
+polynomial fit to the tangent-plane positions, whose degree grows with the
+arc, $`\mathrm{clip}(n_\mathrm{nights}-3,2,5)`$: a quadratic cannot follow
+ten nights (2.3 % median error), a quintic on three nights only fits noise.
+The observer's $`\ddot{\mathbf R}`$ comes from the same polynomial in time,
+so it is not a gravity term but whatever the observer does. On the training
+set the formula alone gives $`\ln\rho`$ to 0.22 % (three nights) down to
+0.05 % (ten nights), usable on 99.5 % of the arcs. The network receives
+$`\mathrm{asinh}(|\mathbf R_0|/\rho_L)`$, a validity flag and the two
+fitted rates, and the flow models
+
+```math
+\theta_0' = \mathrm{asinh}\!\left(\frac{\ln\rho-\ln\rho_L}{0.01}\right),
+```
+
+whose Jacobian is added to the log-density; where $`\rho_L`$ is unusable it
+models $`\ln\rho`$ as N2. In a short run this change of target narrowed the
+interval 30 times more than the input alone. The formula is classical, but
+it only gives a reference: the correction, the uncertainty and the other
+five coordinates are the network's.
+
+![N2b training](studies/2_inference/figures/n2b_training.png)
+
+*N2b training and validation loss (top) and learning rate (bottom). The best
+validation loss is −22.17; part of the gain over N2 is the change of
+variable, so the comparison that counts is the width below.*
+
 ## Baselines
 
 C1 and C2 are the classical baselines and C3 (MCMC) the reference posterior.
@@ -649,7 +702,7 @@ about 0.2 %, C3b about 12 %; on object 79, 63 %, 65 % and 33 %. There C2, which
 integrates on a grid and needs no chains, is the check of C3a, and the two
 agree.
 
-N1, N1b and N2 on all 500 benchmark objects
+N1, N1b, N2 and N2b on all 500 benchmark objects
 (`studies/2_inference/coverage_n1.py`; time per arc on one core, for 4000
 samples):
 
@@ -667,13 +720,21 @@ samples):
 | N2 | 3 | 92.4 % | 0.56 | 1.5, 3.4, 28 | 0.13 s |
 | N2 | 5 | 93.4 % | 0.52 | 6.9, 18, 103 | 0.13 s |
 | N2 | 10 | 92.8 % | 0.55 | – | 0.18 s |
+| N2b | 2 | 93.2 % | 0.51 | 0.37, 0.59, 1.28 | 0.13 s |
+| N2b | 3 | 93.2 % | 0.49 | 0.85, 1.00, 2.1 | 0.13 s |
+| N2b | 5 | 95.2 % | 0.52 | 0.97, 1.12, 10 | 0.13 s |
+| N2b | 10 | 95.0 % | 0.51 | – | 0.13 s |
 
 With 500 arcs the standard error of the coverage is 1 %. The width ratio is
 over the first 100 objects, where C2 was run. The networks are calibrated
 at every arc length and 300 times faster than C3, but from three nights on
 they are much wider than the exact posterior: on five nights N1b knows the
 distance to about 4 %, C2 to 0.16 %. Attention (N2) narrows the interval by
-1.4 times on three nights and 1.25 on five, far from closing the gap. On two nights they are narrower than C2
+1.4 times on three nights and 1.25 on five, far from closing the gap. N2b
+closes it: on the typical arc of three and five nights its interval is as
+wide as C2's and centred on it (median move 0.04 and 0.10 C2 widths, C2's
+median inside its 90 % interval on 95–97 % of the arcs). The worst tenth on
+five nights is still 10 times wider. On two nights they are narrower than C2
 on most arcs, where the posterior is a long ridge, and the C2 median falls
 inside their 90 % interval on only 61–64 % of the arcs: they are calibrated on
 average, but not arc by arc.
@@ -716,7 +777,10 @@ the loss in the encoder, not in the flow. A transformer trained as long as
 N1b (N2) recovered only a little of it, 1.25 to 1.4 times; a classical fit
 recovers it all. The curvature that fixes the distance is a part in
 $`10^4`$ of the arc's length, and neither a mean nor attention extracts so
-small a signal from the raw inputs. Calibration alone would have hidden all of this: the prior
+small a signal from the raw inputs. Given Laplace's closed form as a
+reference (N2b), the network matches C2 on the typical arc; it fails where
+the formula is weak, on arcs with little curvature, so its tail is 10 times
+wider. On two nights the formula cannot be used and N2b is N2. Calibration alone would have hidden all of this: the prior
 itself is calibrated, so the networks were also compared arc by arc with C2.
 
 **What mattered most.** Not the method but the numerics under it: two
@@ -783,9 +847,9 @@ Run from the repository root:
 | `studies/2_inference/coverage_c1_c2.py` | coverage of C1 and C2 against arc length, writes `studies/2_inference/results/coverage_c1_c2.md` (about 10 minutes on 9 cores) |
 | `studies/2_inference/coverage_c3.py` | coverage and convergence of C3 and its agreement with C2, writes `studies/2_inference/results/coverage_c3.md` (about 70 minutes on 9 cores) |
 | `studies/2_inference/make_training.py` | simulates training arcs for the neural methods with another seed, writes `data/training.npz` (a million arcs: about 20 minutes on 9 cores, 0.7 GB; `--n` for fewer) |
-| `studies/2_inference/train_n1.py` | trains N1 on `data/training.npz`, keeps the best weights in `data/models/n1.pt` and a log (`--curvature` for N1b, in `n1b.pt`; `--curvature --encoder transformer` for N2, in `n2.pt`, about 3.5 hours; `--steps 2000` for a quick check); about 1.5 hours |
+| `studies/2_inference/train_n1.py` | trains N1 on `data/training.npz`, keeps the best weights in `data/models/n1.pt` and a log (`--curvature` for N1b, in `n1b.pt`; `--curvature --encoder transformer` for N2, in `n2.pt`, about 3.5 hours; `--curvature --encoder transformer --laplace` for N2b, in `n2b.pt`, the same time; `--steps 2000` for a quick check); about 1.5 hours |
 | `studies/2_inference/plot_n1_training.py` | training and validation loss against step, with the learning rate, writes `studies/2_inference/figures/n1_training.png` (`--log`, `--out` for N1b) |
-| `studies/2_inference/coverage_n1.py` | calibration of N1 on the 500 benchmark objects and its width against C2, writes `studies/2_inference/results/coverage_n1.md` (`--model data/models/n1b.pt` for N1b, `n2.pt` for N2); 15 minutes the first time, then a few (the C2 quantiles are kept in `data/`) |
+| `studies/2_inference/coverage_n1.py` | calibration of N1 on the 500 benchmark objects and its width against C2, writes `studies/2_inference/results/coverage_n1.md` (`--model data/models/n1b.pt` for N1b, `n2.pt` for N2, `n2b.pt` for N2b); 15 minutes the first time, then a few (the C2 quantiles are kept in `data/`) |
 | `studies/2_inference/compare_c3b.py` | C3b (NUTS) against C3a on 20 arcs of three and five nights, writes `studies/2_inference/results/compare_c3b.md` (about 20 minutes on 9 cores) |
 
 ```bash
@@ -927,7 +991,10 @@ compares with a value known independently of the code.
   density in the units of $`\theta`$; the curvature fit of N1b returns the
   coefficient of an exact parabola, and its error matches the spread over
   4000 noisy copies to 5 %, so N1b is told neither a wrong curvature nor a
-  wrong confidence in it.
+  wrong confidence in it. The Laplace distance of N2b is within 0.5 % of
+  the truth on the median arc of three, five and ten nights; the relative
+  target maps back to $`\theta`$ to $`10^{-10}`$ and its log-Jacobian
+  matches finite differences, so the density stays normalized.
 - **Differentiable propagation** (`test_kepler_torch.py`): values equal the
   NumPy propagator on 20 000 orbits; the Jacobian of $`(\mathbf r, \mathbf v)`$
   matches finite differences on long arcs, one-hour arcs (Taylor branch of the
@@ -968,6 +1035,7 @@ Progress, step by step with the lessons learned, is tracked in
 17. C. Durkan, A. Bekasov, I. Murray, G. Papamakarios, *Neural spline flows*, Advances in Neural Information Processing Systems 32 (2019).
 18. A. Vaswani et al., *Attention is all you need*, Advances in Neural Information Processing Systems 30 (2017).
 19. J. Lee, Y. Lee, J. Kim, A. Kosiorek, S. Choi, Y. W. Teh, *Set Transformer: a framework for attention-based permutation-invariant neural networks*, Proceedings of the 36th International Conference on Machine Learning, PMLR 97 (2019).
+20. A. Milani, G. F. Gronchi, *Theory of Orbit Determination*, Cambridge University Press (2010), ch. 9.
 
 The full literature review of Step 0, with the works that define the novelty of
 this project, is in [studies/0_literature](studies/0_literature/README.md).

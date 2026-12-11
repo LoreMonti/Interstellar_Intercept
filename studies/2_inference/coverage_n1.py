@@ -59,7 +59,8 @@ def load_model(path):
     """
     ck    = torch.load(path, weights_only=False)
     model = NPE(ck["mean"], ck["std"], curvature=ck.get("curvature", False),
-                encoder=ck.get("encoder", "deepsets"))
+                encoder=ck.get("encoder", "deepsets"),
+                laplace=ck.get("laplace", False))
     model.load_state_dict(ck["state"])
     return model.eval()
 
@@ -136,7 +137,7 @@ def main():
     model  = load_model(a.model)
     survey = Survey()
     arcs   = TrainingArcs(with_slots(np.load(BENCHMARK), survey), survey,
-                          MU_SUN, model.curvature)
+                          MU_SUN, model.curvature, model.laplace)
 
     jobs = [(k, n) for n in C2_NIGHTS for k in range(N_C2)]
     if C2_CACHE.exists():

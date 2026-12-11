@@ -13,6 +13,7 @@ Run from the repository root, after make_training.py:
     python studies/2_inference/train_n1.py --steps 2000    # a smoke test
     python studies/2_inference/train_n1.py --curvature     # N1b
     python studies/2_inference/train_n1.py --curvature --encoder transformer   # N2
+    python studies/2_inference/train_n1.py --curvature --encoder transformer --laplace   # N2b
 
 --curvature trains N1b, which also sees the least-squares
 curvature of the arc and its error (inference.neural.features),
@@ -51,6 +52,9 @@ def main():
     p.add_argument("--encoder", default="deepsets",
                    choices=["deepsets", "transformer"],
                    help="transformer: N2 (use with --curvature)")
+    p.add_argument("--laplace", action="store_true",
+                   help="N2b: Laplace's distance in, the correction to it "
+                        "out (use with --curvature)")
     p.add_argument("--steps", type=int, default=200_000)
     p.add_argument("--batch", type=int, default=512)
     p.add_argument("--lr", type=float, default=1e-3)
@@ -60,12 +64,14 @@ def main():
     a = p.parse_args()
     if a.out is None:
         name = "n2" if a.encoder == "transformer" else "n1"
-        a.out = f"data/models/{name}{'b' if a.curvature and name == 'n1' else ''}.pt"
+        b = a.laplace if name == "n2" else a.curvature
+        a.out = f"data/models/{name}{'b' if b else ''}.pt"
 
     rng = np.random.default_rng(SEED)
     torch.manual_seed(SEED)
 
-    arcs  = TrainingArcs(np.load(a.data), Survey(), MU_SUN, a.curvature)
+    arcs  = TrainingArcs(np.load(a.data), Survey(), MU_SUN, a.curvature,
+                         a.laplace)
     order = rng.permutation(arcs.K)
     n_val = int(VALID * arcs.K)
     val, train = order[:n_val], order[n_val:]
@@ -73,9 +79,12 @@ def main():
 
     # target mean and spread, over random cuts of training arcs
     pick = rng.choice(train, size=min(N_STATS, len(train)), replace=False)
-    theta = arcs.batch(pick, rng.choice(NIGHTS, size=len(pick)))[3]
+    _, _, ctx, theta, _ = arcs.batch(pick, rng.choice(NIGHTS, size=len(pick)))
+    if a.laplace:
+        theta = NPE.internal(theta, ctx)[0]
     model = NPE(theta.mean(0).numpy(), theta.std(0).numpy(),
-                curvature=a.curvature, encoder=a.encoder).to(a.device)
+                curvature=a.curvature, encoder=a.encoder,
+                laplace=a.laplace).to(a.device)
 
     opt   = torch.optim.AdamW(model.parameters(), lr=a.lr, weight_decay=1e-5)
     sched = torch.optim.lr_scheduler.OneCycleLR(opt, a.lr, total_steps=a.steps,
@@ -130,6 +139,7 @@ def main():
                             "std": model.std.cpu().numpy(),
                             "curvature": a.curvature,
                             "encoder": a.encoder,
+                            "laplace": a.laplace,
                             "step": step, "valid": v}, out)
             print(f"step {step}: train {row[1]:.3f}, valid {v:.3f}, "
                   f"lr {row[3]:.1e}, {row[4]:.0f} s{mark}", flush=True)

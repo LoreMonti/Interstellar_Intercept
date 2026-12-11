@@ -42,6 +42,7 @@ from isointercept.inference.neural import features as F
 
 THETA_DIM = 6
 NIGHTS    = np.arange(2, 11)     # cuts seen in training, uniform
+MAX_DELTA = 10.0                 # N2b: largest |ln rho - ln rho_L| sampled
 
 
 # --- Training arcs ---
@@ -57,9 +58,11 @@ class TrainingArcs:
     survey : simulate.batch.Survey, for the observer at each slot
     mu     : float, gravitational parameter (km^3/s^2)
     curvature : bool, add the curvature fit to ctx (N1b)
+    laplace   : bool, add Laplace's distance to ctx (N2b; needs
+                curvature)
     """
 
-    def __init__(self, data, survey, mu, curvature=False):
+    def __init__(self, data, survey, mu, curvature=False, laplace=False):
         K = len(data["H"])
         self.mask, (self.mjd, self.ra, self.dec, self.slot) = F.pad_arcs(
             data["obj"], K, data["mjd"], data["ra"], data["dec"],
@@ -70,6 +73,7 @@ class TrainingArcs:
         self.mu     = mu
         self.K      = K
         self.curvature = curvature
+        self.laplace   = laplace
 
     def batch(self, idx, n):
         """
@@ -86,7 +90,7 @@ class TrainingArcs:
         obs_v = self.survey.obs_v[slot]
         x, ctx, t0, u0 = F.inputs(self.mjd[idx], self.ra[idx],
                                   self.dec[idx], obs_r, obs_v, keep, mid,
-                                  self.curvature)
+                                  self.curvature, self.laplace)
 
         k   = np.arange(len(idx))
         R0  = obs_r[k, mid]
@@ -177,15 +181,28 @@ class NPE(nn.Module):
     theta_mean, theta_std : arrays (6,), from the training targets
     curvature : bool, the arcs carry the curvature fit (N1b)
     encoder   : "deepsets" (N1) or "transformer" (N2)
+    laplace   : bool, the arcs carry Laplace's distance rho_L, and
+                the flow models the correction to it (N2b): ln rho
+                is replaced inside by asinh((ln rho - ln rho_L) /
+                REF_SCALE), linear to about 1 % and folding in the
+                arcs where the closed form fails; where it has no
+                value ln rho is kept. log_prob and sample stay in
+                the units of theta, with the Jacobian of this map.
+                theta_mean and theta_std are then of the internal
+                variables (see internal).
     """
 
     def __init__(self, theta_mean, theta_std, width=128, embed=128,
                  transforms=8, hidden=(256, 256), curvature=False,
-                 encoder="deepsets"):
+                 encoder="deepsets", laplace=False):
         super().__init__()
+        if laplace and not curvature:
+            raise ValueError("laplace needs curvature")
         self.curvature = curvature
+        self.laplace   = laplace
         self.encoder_kind = encoder
-        ctx_dim = F.CTX_DIM + (F.CURV_DIM if curvature else 0)
+        ctx_dim = (F.CTX_DIM + (F.CURV_DIM if curvature else 0)
+                   + (F.LAP_DIM if laplace else 0))
         if encoder == "deepsets":
             self.encoder = Encoder(width, embed, ctx_dim)
         elif encoder == "transformer":
@@ -200,13 +217,45 @@ class NPE(nn.Module):
         self.register_buffer("std", torch.as_tensor(theta_std,
                                                     dtype=torch.float32))
 
+    @staticmethod
+    def internal(theta, ctx):
+        """
+        The variables the flow of N2b models, and log |d/d ln rho|
+        of the map (B,): theta with ln rho replaced by its scaled
+        correction to Laplace's distance, where there is one.
+        """
+        ref, ok = F.ref_log_rho(ctx)
+        d = (theta[..., 0] - ref) / F.REF_SCALE
+        out = theta.clone()
+        out[..., 0] = torch.where(ok, torch.asinh(d), theta[..., 0])
+        logj = -np.log(F.REF_SCALE) - 0.5 * torch.log1p(d * d)
+        return out, torch.where(ok, logj, torch.zeros_like(logj))
+
+    @staticmethod
+    def external(theta, ctx):
+        """
+        Inverse of internal: theta from the flow's variables. The
+        correction is clipped to |ln rho - ln rho_L| <= MAX_DELTA,
+        a factor e^10, far beyond any arc: sinh would otherwise
+        turn a rare far tail sample into an overflow.
+        """
+        ref, ok = F.ref_log_rho(ctx)
+        lim = float(np.arcsinh(MAX_DELTA / F.REF_SCALE))
+        d = F.REF_SCALE * torch.sinh(theta[..., 0].clamp(-lim, lim))
+        out = theta.clone()
+        out[..., 0] = torch.where(ok, ref + d, theta[..., 0])
+        return out
+
     def log_prob(self, theta, x, mask, ctx):
         """
         log q(theta | arc), in the units of theta (B,).
         """
         h = self.encoder(x, mask, ctx)
+        logj = 0.0
+        if self.laplace:
+            theta, logj = self.internal(theta, ctx)
         z = (theta - self.mean) / self.std
-        return self.flow(h).log_prob(z) - self.std.log().sum()
+        return self.flow(h).log_prob(z) - self.std.log().sum() + logj
 
     @torch.no_grad()
     def sample(self, n, x, mask, ctx):
@@ -214,4 +263,7 @@ class NPE(nn.Module):
         n samples of theta for each arc: tensor (n, B, 6).
         """
         h = self.encoder(x, mask, ctx)
-        return self.flow(h).sample((n,)) * self.std + self.mean
+        theta = self.flow(h).sample((n,)) * self.std + self.mean
+        if self.laplace:
+            theta = self.external(theta, ctx.expand(n, -1, -1))
+        return theta

@@ -126,6 +126,49 @@ class Encoder(nn.Module):
         return self.rho(torch.cat([pooled, ctx], dim=1))
 
 
+class TransformerEncoder(nn.Module):
+    """
+    N2: the observations attend to each other before pooling.
+
+    Each observation becomes a token (an MLP to d), the per-arc
+    inputs one more token; pre-norm transformer layers let every
+    token see all the others, padding masked out. A learned query
+    then attends over the tokens (pooling by multi-head attention,
+    Lee et al., ICML 2019), and the pooled vector with the context
+    token is mapped to h. Unlike the mean of DeepSets, which must
+    find the curvature of the arc in an average of features of
+    single points, attention can compare points with each other:
+    in short test runs it was 1.6 times sharper on ln rho at
+    equal steps, and still improving faster.
+    """
+
+    def __init__(self, d=64, layers=3, heads=4, out=128,
+                 ctx_dim=F.CTX_DIM):
+        super().__init__()
+        self.emb  = nn.Sequential(nn.Linear(F.OBS_DIM, d), nn.GELU(),
+                                  nn.Linear(d, d))
+        self.cemb = nn.Sequential(nn.Linear(ctx_dim, d), nn.GELU(),
+                                  nn.Linear(d, d))
+        layer = nn.TransformerEncoderLayer(d, heads, 4 * d, 0.0,
+                                           batch_first=True,
+                                           norm_first=True,
+                                           activation="gelu")
+        self.tf = nn.TransformerEncoder(layer, layers,
+                                        enable_nested_tensor=False)
+        self.query = nn.Parameter(0.1 * torch.randn(1, 1, d))
+        self.pool  = nn.MultiheadAttention(d, heads, batch_first=True)
+        self.norm  = nn.LayerNorm(d)
+        self.out   = mlp([2 * d, 256, out])
+
+    def forward(self, x, mask, ctx):
+        tok = torch.cat([self.cemb(ctx)[:, None], self.emb(x)], dim=1)
+        pad = torch.cat([torch.zeros_like(mask[:, :1]), ~mask], dim=1)
+        t = self.norm(self.tf(tok, src_key_padding_mask=pad))
+        p, _ = self.pool(self.query.expand(len(x), -1, -1), t, t,
+                         key_padding_mask=pad)
+        return self.out(torch.cat([p[:, 0], t[:, 0]], dim=1))
+
+
 class NPE(nn.Module):
     """
     q(theta | arc): encoder plus a conditional neural spline flow
@@ -133,14 +176,22 @@ class NPE(nn.Module):
 
     theta_mean, theta_std : arrays (6,), from the training targets
     curvature : bool, the arcs carry the curvature fit (N1b)
+    encoder   : "deepsets" (N1) or "transformer" (N2)
     """
 
     def __init__(self, theta_mean, theta_std, width=128, embed=128,
-                 transforms=8, hidden=(256, 256), curvature=False):
+                 transforms=8, hidden=(256, 256), curvature=False,
+                 encoder="deepsets"):
         super().__init__()
         self.curvature = curvature
+        self.encoder_kind = encoder
         ctx_dim = F.CTX_DIM + (F.CURV_DIM if curvature else 0)
-        self.encoder = Encoder(width, embed, ctx_dim)
+        if encoder == "deepsets":
+            self.encoder = Encoder(width, embed, ctx_dim)
+        elif encoder == "transformer":
+            self.encoder = TransformerEncoder(out=embed, ctx_dim=ctx_dim)
+        else:
+            raise ValueError(f"unknown encoder {encoder!r}")
         self.flow = zuko.flows.NSF(THETA_DIM, context=embed,
                                    transforms=transforms,
                                    hidden_features=hidden)

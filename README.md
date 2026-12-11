@@ -544,6 +544,28 @@ curvature is barely constrained). Everything else is unchanged.
 losses stay together: no overfitting. The loss can go below zero because
 $`q`$ is a density.*
 
+**N2: the observations attend to each other.** The mean of DeepSets processes
+each observation alone, so the curvature, a relation between points, must
+survive an average of per-point features. N2 keeps N1b's inputs and flow and
+replaces the encoder with a transformer [18]: each observation becomes a
+64-d token, and so does the per-arc context; three pre-norm layers of
+self-attention with four heads let every token weigh all the others,
+
+```math
+a_{ij} = \mathrm{softmax}_j\!\left(\frac{q_i\cdot k_j}{\sqrt d}\right),\qquad
+t_i \leftarrow t_i + \sum_j a_{ij}\,v_j ,
+```
+
+with padding masked out; a learned query then pools the tokens [19], and
+the pooled vector with the context token is mapped to $`h`$. It stays
+permutation invariant, has 1.33 million weights, and trains in 3.5 hours
+with the same schedule.
+
+![N2 training](studies/2_inference/figures/n2_training.png)
+
+*N2 training and validation loss (top) and learning rate (bottom). The best
+validation loss is −20.04, against −19.29 for N1b.*
+
 ## Baselines
 
 C1 and C2 are the classical baselines and C3 (MCMC) the reference posterior.
@@ -627,7 +649,7 @@ about 0.2 %, C3b about 12 %; on object 79, 63 %, 65 % and 33 %. There C2, which
 integrates on a grid and needs no chains, is the check of C3a, and the two
 agree.
 
-N1 and N1b on all 500 benchmark objects
+N1, N1b and N2 on all 500 benchmark objects
 (`studies/2_inference/coverage_n1.py`; time per arc on one core, for 4000
 samples):
 
@@ -641,12 +663,17 @@ samples):
 | N1b | 3 | 93.8 % | 0.48 | 1.9, 4.7, 53 | 0.13 s |
 | N1b | 5 | 93.6 % | 0.53 | 7.9, 22, 172 | 0.13 s |
 | N1b | 10 | 92.2 % | 0.51 | – | 0.13 s |
+| N2 | 2 | 93.6 % | 0.50 | 0.36, 0.60, 1.46 | 0.13 s |
+| N2 | 3 | 92.4 % | 0.56 | 1.5, 3.4, 28 | 0.13 s |
+| N2 | 5 | 93.4 % | 0.52 | 6.9, 18, 103 | 0.13 s |
+| N2 | 10 | 92.8 % | 0.55 | – | 0.18 s |
 
 With 500 arcs the standard error of the coverage is 1 %. The width ratio is
-over the first 100 objects, where C2 was run. Both networks are calibrated
+over the first 100 objects, where C2 was run. The networks are calibrated
 at every arc length and 300 times faster than C3, but from three nights on
 they are much wider than the exact posterior: on five nights N1b knows the
-distance to about 4 %, C2 to 0.16 %. On two nights they are narrower than C2
+distance to about 4 %, C2 to 0.16 %. Attention (N2) narrows the interval by
+1.4 times on three nights and 1.25 on five, far from closing the gap. On two nights they are narrower than C2
 on most arcs, where the posterior is a long ridge, and the C2 median falls
 inside their 90 % interval on only 61–64 % of the arcs: they are calibrated on
 average, but not arc by arc.
@@ -685,11 +712,11 @@ simulated futures, which is the motivation for the neural methods to come.
 300 times faster than MCMC, which is what Step 3 needs, but they use only
 part of the information in arcs of three nights or more: their intervals of
 $`\rho`$ are 5 to 22 times wider than the exact ones. The tests above place
-the loss in the encoder, not in the flow. A larger network or a
-transformer recovered little of it; a classical fit recovers it all. That is
-the motivation for N3, which reweights the network's samples with the exact
-likelihood: a proposal that is too wide but calibrated is what importance
-sampling needs. Calibration alone would have hidden all of this: the prior
+the loss in the encoder, not in the flow. A transformer trained as long as
+N1b (N2) recovered only a little of it, 1.25 to 1.4 times; a classical fit
+recovers it all. The curvature that fixes the distance is a part in
+$`10^4`$ of the arc's length, and neither a mean nor attention extracts so
+small a signal from the raw inputs. Calibration alone would have hidden all of this: the prior
 itself is calibrated, so the networks were also compared arc by arc with C2.
 
 **What mattered most.** Not the method but the numerics under it: two
@@ -756,9 +783,9 @@ Run from the repository root:
 | `studies/2_inference/coverage_c1_c2.py` | coverage of C1 and C2 against arc length, writes `studies/2_inference/results/coverage_c1_c2.md` (about 10 minutes on 9 cores) |
 | `studies/2_inference/coverage_c3.py` | coverage and convergence of C3 and its agreement with C2, writes `studies/2_inference/results/coverage_c3.md` (about 70 minutes on 9 cores) |
 | `studies/2_inference/make_training.py` | simulates training arcs for the neural methods with another seed, writes `data/training.npz` (a million arcs: about 20 minutes on 9 cores, 0.7 GB; `--n` for fewer) |
-| `studies/2_inference/train_n1.py` | trains N1 on `data/training.npz`, keeps the best weights in `data/models/n1.pt` and a log (`--curvature` for N1b, in `n1b.pt`; `--steps 2000` for a quick check); about 1.5 hours |
+| `studies/2_inference/train_n1.py` | trains N1 on `data/training.npz`, keeps the best weights in `data/models/n1.pt` and a log (`--curvature` for N1b, in `n1b.pt`; `--curvature --encoder transformer` for N2, in `n2.pt`, about 3.5 hours; `--steps 2000` for a quick check); about 1.5 hours |
 | `studies/2_inference/plot_n1_training.py` | training and validation loss against step, with the learning rate, writes `studies/2_inference/figures/n1_training.png` (`--log`, `--out` for N1b) |
-| `studies/2_inference/coverage_n1.py` | calibration of N1 on the 500 benchmark objects and its width against C2, writes `studies/2_inference/results/coverage_n1.md` (`--model data/models/n1b.pt` for N1b); 15 minutes the first time, then a few (the C2 quantiles are kept in `data/`) |
+| `studies/2_inference/coverage_n1.py` | calibration of N1 on the 500 benchmark objects and its width against C2, writes `studies/2_inference/results/coverage_n1.md` (`--model data/models/n1b.pt` for N1b, `n2.pt` for N2); 15 minutes the first time, then a few (the C2 quantiles are kept in `data/`) |
 | `studies/2_inference/compare_c3b.py` | C3b (NUTS) against C3a on 20 arcs of three and five nights, writes `studies/2_inference/results/compare_c3b.md` (about 20 minutes on 9 cores) |
 
 ```bash
@@ -939,6 +966,8 @@ Progress, step by step with the lessons learned, is tracked in
 15. G. Papamakarios, I. Murray, *Fast ε-free inference of simulation models with Bayesian conditional density estimation*, Advances in Neural Information Processing Systems 29 (2016).
 16. M. Zaheer et al., *Deep Sets*, Advances in Neural Information Processing Systems 30 (2017).
 17. C. Durkan, A. Bekasov, I. Murray, G. Papamakarios, *Neural spline flows*, Advances in Neural Information Processing Systems 32 (2019).
+18. A. Vaswani et al., *Attention is all you need*, Advances in Neural Information Processing Systems 30 (2017).
+19. J. Lee, Y. Lee, J. Kim, A. Kosiorek, S. Choi, Y. W. Teh, *Set Transformer: a framework for attention-based permutation-invariant neural networks*, Proceedings of the 36th International Conference on Machine Learning, PMLR 97 (2019).
 
 The full literature review of Step 0, with the works that define the novelty of
 this project, is in [studies/0_literature](studies/0_literature/README.md).

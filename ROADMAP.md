@@ -48,9 +48,11 @@ The theory lives in the [README](README.md); this file records what was done, st
 - [x] N1b: the same, also given the least-squares curvature of the arc and its error
 
 *Lesson: calibration passed and hid the real result. N1 holds the truth inside its 95 % region in 93–96 % of 500 benchmark arcs, but on five nights its distance interval is 26 times wider than the exact one (C2), and it does not narrow from five to ten nights: the prior itself would be calibrated. Giving it the curvature (N1b) gained little (22 times). I then blamed the flow's resolution, and a quick test seemed to agree; it did not, because I had compared the geometric direction with the fit of the observed one, which light time moves by hundreds of standard errors. Separate tests settled it: given the true distance as an input the flow reaches 0.7 %, a second flow inside N1b's window gains nothing, and an attention encoder only 1.6 times; a least-squares fit gives the distance to 0.04 %. The summary, not the density, is where the information is lost.*
-- [ ] N2: flow-matching posterior estimation
+- [x] N2: the same posterior estimator with a transformer encoder (self-attention between observations, pooling by a learned query)
+
+*Lesson: attention helped, but less than the short test promised. Trained as long as N1b, N2 reached a lower validation loss (−20.04 against −19.29) and narrowed the distance interval by 1.4 times on three nights and 1.25 on five; in a 15 000-step test the gain had been 1.6. It stays 18 times wider than C2 on five nights. A hybrid that kept only the network's distance and did the rest with an exact fit matched C2, but it was mostly the classical method, so it was dropped: the network itself must learn the summary.*
 - [ ] N3: NPE + importance sampling with the exact likelihood
-- [ ] Set encoders for a variable number of observations: DeepSets and a small transformer
+- [ ] Flow-matching posterior estimation
 - [ ] Calibration (SBC, TARP), distance to the MCMC posterior (C2ST), runtime, all against arc length
 - [ ] Live training window: 4–6 fixed validation objects in the $`(\rho, \dot\rho)`$ plane, true value as a cross and the network's current samples as a cloud, next to the loss curve and a periodic SBC plot; frames saved to disk for a README GIF
 

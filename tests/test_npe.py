@@ -75,14 +75,15 @@ def test_inputs_are_bounded(arcs):
         assert torch.isfinite(theta).all()
 
 
-def test_encoder_ignores_order_and_padding(arcs):
+@pytest.mark.parametrize("encoder", ["deepsets", "transformer"])
+def test_encoder_ignores_order_and_padding(arcs, encoder):
     """
     The arc summary is the same whatever the order of the
     observations and whatever sits in the padded slots.
     """
     ta, _ = arcs
     torch.manual_seed(0)
-    model = NPE(np.zeros(6), np.ones(6))
+    model = NPE(np.zeros(6), np.ones(6), encoder=encoder).eval()
     x, mask, ctx, _, _ = ta.batch(np.arange(8), 3)
     h = model.encoder(x, mask, ctx)
 

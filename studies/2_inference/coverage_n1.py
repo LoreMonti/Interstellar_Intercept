@@ -58,7 +58,8 @@ def load_model(path):
     The trained NPE, in evaluation mode.
     """
     ck    = torch.load(path, weights_only=False)
-    model = NPE(ck["mean"], ck["std"], curvature=ck.get("curvature", False))
+    model = NPE(ck["mean"], ck["std"], curvature=ck.get("curvature", False),
+                encoder=ck.get("encoder", "deepsets"))
     model.load_state_dict(ck["state"])
     return model.eval()
 

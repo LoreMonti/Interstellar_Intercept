@@ -151,3 +151,43 @@ def test_curvature_fit_recovers_a_parabola():
     fits  = np.sinh(F.curvature(np.repeat(dt, 4000, 0), noisy, noisy,
                                 np.ones_like(noisy))[:, 0])
     assert np.isclose(fits.std(), 10**out[0, 2], rtol=0.05)
+
+
+def test_laplace_distance_matches_the_truth(arcs):
+    """
+    Laplace's closed form gives rho to a fraction of a percent on
+    most arcs of three nights or more: a wrong sign of the
+    observer's acceleration, a missing factor 2 on the curvature or
+    a wrong unit of mu would put it off by tens of percent.
+    """
+    ta, _ = arcs
+    lap = TrainingArcs.__new__(TrainingArcs)
+    lap.__dict__.update(ta.__dict__, curvature=True, laplace=True)
+    for n in (3, 5, 10):
+        _, _, ctx, theta, _ = lap.batch(np.arange(ta.K), n)
+        ref, ok = F.ref_log_rho(ctx)
+        assert ok.float().mean() > 0.95
+        err = (ref - theta[:, 0])[ok].abs()
+        assert err.median() < 0.005 and err.quantile(0.75) < 0.02
+
+
+def test_relative_target_round_trip_and_jacobian(arcs):
+    """
+    external(internal(theta)) = theta, and the log Jacobian of
+    the map matches a finite difference: without it log_prob would
+    not be a density in ln rho, and coverage levels would be wrong.
+    """
+    ta, _ = arcs
+    lap = TrainingArcs.__new__(TrainingArcs)
+    lap.__dict__.update(ta.__dict__, curvature=True, laplace=True)
+    _, _, ctx, theta, _ = lap.batch(np.arange(ta.K), 5)
+    theta, ctx = theta.double(), ctx.double()
+    inner, logj = NPE.internal(theta, ctx)
+    assert torch.allclose(NPE.external(inner, ctx), theta, atol=1e-10)
+    h = 1e-6
+    up = theta.clone()
+    up[:, 0] += h
+    fd = (NPE.internal(up, ctx)[0][:, 0] - inner[:, 0]) / h
+    ok = F.ref_log_rho(ctx)[1]
+    assert torch.allclose(logj[ok], fd[ok].log(), atol=1e-4)
+    assert torch.equal(logj[~ok], torch.zeros_like(logj[~ok]))

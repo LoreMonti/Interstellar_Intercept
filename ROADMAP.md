@@ -51,6 +51,9 @@ The theory lives in the [README](README.md); this file records what was done, st
 - [x] N2: the same posterior estimator with a transformer encoder (self-attention between observations, pooling by a learned query)
 
 *Lesson: attention helped, but less than the short test promised. Trained as long as N1b, N2 reached a lower validation loss (−20.04 against −19.29) and narrowed the distance interval by 1.4 times on three nights and 1.25 on five; in a 15 000-step test the gain had been 1.6. It stays 18 times wider than C2 on five nights. A hybrid that kept only the network's distance and did the rest with an exact fit matched C2, but it was mostly the classical method, so it was dropped: the network itself must learn the summary.*
+- [x] N2b: N2 given Laplace's closed-form distance as an input, with the flow modelling only the correction to it
+
+*Lesson: the bottleneck was a precise regression, not the encoder or the scale of the inputs. Short runs showed it step by step: the context alone, without the angular rates, was a flawed test (0.71); with them it matched the full encoder (0.20); Laplace's distance as an input brought it to 0.105, a better formula (adaptive polynomial degree, the observer's fitted acceleration, the $`r^3`$ term) to 0.036, and modelling the correction instead of $`\ln\rho`$ to 0.0034. Trained in full, N2b is as wide as C2 on the typical arc of three and five nights; the worst tenth stays 10 times wider, where the arc has little curvature. A first benchmark run overflowed in the sinh of tail samples: the correction is now clipped at ten times the reference.*
 - [ ] N3: NPE + importance sampling with the exact likelihood
 - [ ] Flow-matching posterior estimation
 - [ ] Calibration (SBC, TARP), distance to the MCMC posterior (C2ST), runtime, all against arc length
